@@ -45,6 +45,13 @@ if (LAYER and "libgtk4-layer-shell" not in os.environ.get("LD_PRELOAD", "") and 
     os.environ["LD_PRELOAD"] = (LAYER if LAYER.startswith("/") else f"/usr/lib/{LAYER}") + \
         (":" + os.environ["LD_PRELOAD"] if os.environ.get("LD_PRELOAD") else "")
     os.execv(sys.executable, [sys.executable] + sys.argv)
+# The preload is for this process only (loaded at its start): the apps it opens would inherit it, and GTK 3 /
+# Electron apps (Proton Pass, Proton VPN ...) then load GTK 4 next to their GTK 3 and abort at start.
+_keep = [p for p in os.environ.get("LD_PRELOAD", "").split(":") if p and "libgtk4-layer-shell" not in p]
+if _keep:
+    os.environ["LD_PRELOAD"] = ":".join(_keep)
+else:
+    os.environ.pop("LD_PRELOAD", None)
 
 import gi  # noqa: E402
 
