@@ -4,7 +4,7 @@
 A full-screen overlay over the blurred desktop: every installed app as a big icon with its name, A to Z, in
 pages. Keyboard first: arrows move, Enter opens, Esc closes, typing the first letters of a name jumps to that
 app (like an app switcher), Page Up / Page Down change the page. The mouse works too: click an app, click the
-background to close, scroll or swipe for the next page. The pointer disappears the moment the keyboard is used,
+background to close, scroll or swipe for the next page (two fingers, or three / four fingers, or drag the empty background sideways). The pointer disappears the moment the keyboard is used,
 and hovering selects only after the mouse really moves, so a resting pointer never highlights an icon.
 
 Rearranging: press and hold an icon, then drag it. Drop it near another icon's edge to put it there, on an
@@ -74,6 +74,8 @@ PAGE_COOLDOWN_S = 0.35      # scrolling changes one page per this
 SWIPE_GAIN = 2.2            # touchpad scroll units to pixels while the pages follow the fingers
 SWIPE_SETTLE_MS = 110       # no scroll events for this long: the swipe is over
 SWIPE_FLICK = 0.9           # a quick flick (scroll px per ms) turns the page even when it was not dragged far
+SWIPE_FINGERS_GAIN = 3.0    # a 3 / 4 finger swipe: pixels of page movement per unit of the fingers' movement
+PAN_START_PX = 12.0         # dragging the empty background this far sideways starts turning pages (a three finger drag)
 SWIPE_FLIP = 0.16           # dragged past this much of a page: go to the next one
 HOVER_PX = 4.0              # the pointer must move this far before hovering selects
 STARTUP_S = 0.6             # pointer events while the window opens (layout settling, compositor) are not movement
@@ -295,6 +297,7 @@ class Launchpad(Gtk.ApplicationWindow):
         self.last_scroll = 0.0
         self.slide_id = 0                  # the running page slide (a timeout)
         self.swipe = None                  # a touchpad swipe in progress: {"page": where it began, "timer": settle timer}
+        self.pan = None                    # the empty background dragged sideways with the pointer (a three finger drag)
         self.was_active = False
         self.closing = False
         self.opened = time.monotonic()
@@ -726,6 +729,8 @@ class Launchpad(Gtk.ApplicationWindow):
         if event is None:
             return False
         kind = event.get_event_type()
+        if kind == Gdk.EventType.TOUCHPAD_SWIPE:
+            return self.on_touchpad_swipe(event)
         if kind == Gdk.EventType.BUTTON_PRESS and event.get_button() == 1:
             x, y = self.event_xy(event)
             what, cell = self.classify(x, y)
@@ -741,6 +746,10 @@ class Launchpad(Gtk.ApplicationWindow):
             return False
         if kind == Gdk.EventType.BUTTON_RELEASE and event.get_button() == 1:
             x, y = self.event_xy(event)
+            if self.pan is not None:                    # the pages were dragged by the background: settle on a page
+                self.pan = None
+                self.swipe_end()
+                return True
             if self.drag is not None:
                 self.end_drag(x, y)
                 return True
@@ -759,6 +768,16 @@ class Launchpad(Gtk.ApplicationWindow):
             return False
         if kind == Gdk.EventType.MOTION_NOTIFY:
             x, y = self.event_xy(event)
+            if self.pan is not None:
+                self.pan_to(x)
+                return True
+            if (self.pending is not None and self.pending["bg"] and self.folder is None and self.spanel is None
+                    and self.cells and abs(x - self.pending["x"]) > PAN_START_PX
+                    and abs(x - self.pending["x"]) > abs(y - self.pending["y"])):
+                self.begin_pan(self.pending["x"])       # the empty background is dragged sideways: the pages follow
+                self.pending = None
+                self.pan_to(x)
+                return True
             if self.pending is not None and self.pending["cell"] is not None:
                 if math.hypot(x - self.pending["x"], y - self.pending["y"]) > MOVE_CANCEL_PX:
                     GLib.source_remove(self.pending["timer"])
@@ -1152,6 +1171,72 @@ class Launchpad(Gtk.ApplicationWindow):
         self.swipe["timer"] = GLib.timeout_add(SWIPE_SETTLE_MS, self.swipe_end)
         return Gdk.EVENT_STOP
 
+    def start_swipe(self):
+        """Begin following the fingers / the pointer: the pages stop gliding and move with them."""
+        if self.slide_id:
+            GLib.source_remove(self.slide_id)
+            self.slide_id = 0
+        if self.swipe is None:
+            self.swipe = {"page": self.page, "timer": 0, "moves": []}
+        elif self.swipe["timer"]:
+            GLib.source_remove(self.swipe["timer"])
+            self.swipe["timer"] = 0
+
+    def move_pages(self, change):
+        """Move the pages by `change` px (positive: further on) and remember it for the flick speed."""
+        adj = self.stack.get_hadjustment()
+        top = max(0.0, adj.get_upper() - adj.get_page_size())
+        adj.set_value(max(0.0, min(top, adj.get_value() + change)))
+        now = time.monotonic()
+        self.swipe["moves"] = [(t, d) for t, d in self.swipe["moves"] if now - t < 0.1] + [(now, change)]
+
+    def on_touchpad_swipe(self, event):
+        """Three / four finger swipes (Umbriel hands them to a full-screen overlay): the pages follow the fingers."""
+        if event.get_n_fingers() < 3:
+            return False
+        if self.spanel is not None or self.folder is not None or not self.cells:
+            return True
+        phase = event.get_gesture_phase()
+        if phase == Gdk.TouchpadGesturePhase.BEGIN:
+            self.start_swipe()
+        elif phase == Gdk.TouchpadGesturePhase.UPDATE:
+            if self.swipe is None:
+                self.start_swipe()
+            dx, _dy = event.get_deltas()
+            self.move_pages(-dx * SWIPE_FINGERS_GAIN)       # the content follows the fingers
+        else:                                               # END / CANCEL
+            self.swipe_end()
+        return True
+
+    def selftest(self):
+        """LP_SELFTEST=1: turn pages with a synthetic sideways drag of the background, then a synthetic swipe back, and print
+        what happened (no touchpad needed): checks the page-turning logic, not the event delivery."""
+        say = lambda *a: print("selftest:", *a, file=sys.stderr, flush=True)
+        say("pages", len(self.pages), "page", self.page)
+        self.begin_pan(900.0)
+        for x in range(900, 300, -40):
+            self.pan_to(float(x))
+        self.pan = None
+        self.swipe_end()
+
+        def after_drag():
+            say("after dragging the background left: page", self.page)
+            self.start_swipe()
+            for _ in range(12):
+                self.move_pages(-60)          # fingers moving right: the content follows, back a page
+            self.swipe_end()
+            GLib.timeout_add(900, lambda: (say("after a swipe right: page", self.page), GLib.SOURCE_REMOVE)[1])
+            return GLib.SOURCE_REMOVE
+        GLib.timeout_add(900, after_drag)
+
+    def begin_pan(self, x):
+        self.start_swipe()
+        self.pan = {"x": x}
+
+    def pan_to(self, x):
+        self.move_pages(-(x - self.pan["x"]))
+        self.pan["x"] = x
+
     def swipe_end(self):
         swipe, self.swipe = self.swipe, None
         if swipe is None:
@@ -1353,6 +1438,8 @@ class App(Gtk.Application):
         self.layout.load(apps)
         self.win = Launchpad(self, apps, load_palette(), self.layout, settings=settings)
         self.win.present()
+        if os.environ.get("LP_SELFTEST"):
+            GLib.timeout_add(1500, self.win.selftest)
         return GLib.SOURCE_REMOVE
 
     def pad_closed(self, win):
