@@ -9,6 +9,7 @@ but it only needs a compositor with layer-shell.
   The mouse pointer hides the moment you use the keyboard, and hovering only selects after the mouse really moves,
   so a resting pointer never highlights the wrong icon.
 - **Mouse**: click an app, click the background to close, the wheel turns a page; a two-finger swipe drags the pages along with your fingers and settles on the nearest one. Three / four finger swipes and dragging the empty background sideways turn the pages as well (a four finger swipe needs a compositor that hands the gesture to the overlay).
+- **Touchscreen**: tap an app to open it, tap the background to close; slide one finger sideways (starting anywhere, on an icon too) to turn the pages, like a phone's home screen; press and hold an icon to pick it up and rearrange. Two or more fingers (a four finger swipe) move the pages too and never open anything. `LP_DEBUG=1` prints what touches and swipes did.
 - **Rearrange like Launchpad**: press an icon and drag it (mouse, or a three finger drag; a long press picks it up too); drop on an icon's edge to put it there, on its
   middle to make a **folder** (rename it by clicking its name); hold at the screen edge to turn the page.
 - **Settings** (gear, or Ctrl+,): hide apps or whole folders from Launchpad, sort A to Z again.
