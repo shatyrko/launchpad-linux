@@ -2,9 +2,9 @@
 """Launchpad Linux: the macOS Launchpad for a Wayland desktop (wlr-layer-shell).
 
 A full-screen overlay over the blurred desktop: every installed app as a big icon with its name, A to Z, in
-pages. Keyboard first: arrows move, Enter opens, Esc closes, typing the first letters of a name jumps to that
-app (like an app switcher), Page Up / Page Down change the page. The mouse works too: click an app, click the
-background to close, scroll or swipe for the next page (two fingers, or three / four fingers, or drag the empty background sideways). On a touchscreen: tap to open, slide one finger or swipe four fingers sideways to
+pages. Keyboard first: arrows move, Enter opens, Esc closes (so does the X top right: nothing else does), typing the first letters of a name jumps to that
+app (like an app switcher), Page Up / Page Down change the page. The mouse works too: click an app (clicks that come with a
+touchpad swipe open nothing), scroll or swipe for the next page (two fingers, or three / four fingers, or drag the empty background sideways). On a touchscreen: tap to open, slide one finger or swipe four fingers sideways to
 turn the pages, hold an icon to pick it up. The pointer disappears the moment the keyboard is used,
 and hovering selects only after the mouse really moves, so a resting pointer never highlights an icon.
 
@@ -17,7 +17,7 @@ It runs in the background with a (hidden) tray icon; starting it again toggles i
 Noctalia palette, the font from the GTK setting, the blur from the compositor (Umbriel layer rule for the
 namespace "launchpad-linux").
 
-    launchpad-linux               open / close it (starts the background program when it is not running)
+    launchpad-linux               open it (starts the background program when it is not running)
     launchpad-linux --background  only start the background program with the tray icon (login)
     launchpad-linux --settings    open it with the settings
     launchpad-linux --quit        stop the background program
@@ -81,6 +81,9 @@ SWIPE_FLIP = 0.16           # dragged past this much of a page: go to the next o
 HOVER_PX = 4.0              # the pointer must move this far before hovering selects
 STARTUP_S = 0.6             # pointer events while the window opens (layout settling, compositor) are not movement
 LONG_PRESS_MS = 450         # press and hold this long to pick an icon up
+GESTURE_QUIET_S = 0.4       # a click this soon after a touchpad swipe / scroll is part of the gesture: it opens nothing
+CLICK_CONFIRM_MS = 160      # a click opens its app this much later, unless a swipe / scroll starts meanwhile (a 4 finger
+                            # swipe whose fingers land unevenly can click first: the three finger drag tool, libinput)
 MOVE_CANCEL_PX = 12.0       # pressing and moving this far picks the icon up at once (a mouse drag, a three finger drag)
 EDGE_PX = 70                # holding a dragged icon this close to the screen edge turns the page
 EDGE_MS = 650
@@ -152,6 +155,12 @@ button.dot.on {{ background-color: {p['mPrimary']}; }}
 button.gear {{ background: none; border: none; box-shadow: none; color: {rgba(p['mOnSurfaceVariant'], 0.8)}; padding: 10px;
   border-radius: 99px; }}
 button.gear:hover {{ background-color: {rgba(p['mHover'], 0.55)}; color: {p['mOnSurface']}; }}
+button.close {{ min-width: 56px; min-height: 56px; padding: 0; border-radius: 99px; border: none;
+  background-color: {rgba(p['mSurfaceVariant'], 0.72)}; color: {p['mOnSurface']};
+  box-shadow: inset 0 0 0 1px {rgba(p['mOutline'], 0.55)}; }}
+button.close image {{ -gtk-icon-size: 26px; }}
+button.close:hover {{ background-color: {rgba(p['mHover'], 0.9)}; }}
+button.close:active {{ background-color: {rgba(p['mPrimary'], 0.35)}; }}
 .panel {{ background-color: {rgba(p['mSurface'], 0.88)}; color: {p['mOnSurface']}; border-radius: 34px; padding: 22px 26px;
   box-shadow: 0 18px 60px {rgba(p['mSurface'], 0.7)}, inset 0 0 0 1px {rgba(p['mOutline'], 0.6)}; }}
 .panel-title {{ font-size: 21px; font-weight: 600; background: none; box-shadow: none; border: none; color: {p['mOnSurface']};
@@ -303,6 +312,8 @@ class Launchpad(Gtk.ApplicationWindow):
         self.last_ptr = None
         self.base_ptr = None
         self.last_scroll = 0.0
+        self.gesture_at = 0.0              # the last touchpad swipe / pinch / 3+ finger hold / scroll event (monotonic)
+        self.confirm_id = 0                # a click waiting CLICK_CONFIRM_MS before it opens its app
         self.slide_id = 0                  # the running page slide (a timeout)
         self.swipe = None                  # a touchpad swipe in progress: {"page": where it began, "timer": settle timer}
         self.pan = None                    # the empty background dragged sideways with the pointer (a three finger drag)
@@ -432,6 +443,18 @@ class Launchpad(Gtk.ApplicationWindow):
         gear.set_tooltip_text("Settings (Ctrl+,)")
         gear.connect("clicked", lambda b: self.open_settings())
         self.overlay.add_overlay(gear)
+        # the only ways out: this button (touch, mouse) and Escape. Nothing else closes Launchpad: not a click or tap on
+        # the empty background, not losing focus, not the launcher shortcut or the tray icon (they only open it)
+        close = Gtk.Button.new_from_icon_name("window-close-symbolic")
+        close.add_css_class("close")
+        close.set_halign(Gtk.Align.END)
+        close.set_valign(Gtk.Align.START)
+        close.set_margin_end(26)
+        close.set_margin_top(14)
+        close.set_focusable(False)
+        close.set_tooltip_text("Close (Esc)")
+        close.connect("clicked", lambda b: self.close_pad())
+        self.overlay.add_overlay(close)
 
         self.build_pages()
         self.select(0, animate=False)
@@ -475,14 +498,15 @@ class Launchpad(Gtk.ApplicationWindow):
             wrapper.append(grid)
             self.strip.append(wrapper)
             self.pages.append(grid)
-        for grid in self.pages:      # a short page keeps the same rows: empty ones still hold their height
-            for row in range(self.rows):
-                grid.attach(Gtk.Box(), 0, row, 1, 1)
         for i, entry in enumerate(self.entries):
             cell = self.make_cell(entry)
             self.cells.append(cell)
             local = i % self.per
             self.pages[i // self.per].attach(cell, local % self.cols, local // self.cols, 1, 1)
+        # a short last page keeps every row and column: its empty slots hold their place, so the icons start at the
+        # top left like on a full page (with only one column filled, one app sat in the middle)
+        for local in range(len(self.entries) - (count - 1) * self.per, self.per):
+            self.pages[-1].attach(Gtk.Box(), local % self.cols, local // self.cols, 1, 1)
         self.clear(self.dots_box)
         self.dots = []
         for page in range(count):
@@ -600,6 +624,8 @@ class Launchpad(Gtk.ApplicationWindow):
                 return Gdk.EVENT_STOP
             return Gdk.EVENT_PROPAGATE
         if not self.cells:
+            if name == "Escape":                           # every app hidden: Escape still closes
+                self.close_pad()
             return Gdk.EVENT_STOP
         if state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK):
             return Gdk.EVENT_PROPAGATE
@@ -736,11 +762,26 @@ class Launchpad(Gtk.ApplicationWindow):
             return ("panel", None)
         return ("background", None)
 
+    def note_gesture(self):
+        """A touchpad gesture or scroll is under way: a press waiting to become a click, or a click waiting to open its app,
+        was part of it (a finger landing first, a drag tool's click) and opens nothing."""
+        self.gesture_at = time.monotonic()
+        if self.pending is not None and self.drag is None and not self.pending.get("touch"):
+            self.cancel_press()
+        if self.confirm_id:
+            GLib.source_remove(self.confirm_id)
+            self.confirm_id = 0
+            debug("click dropped: a touchpad gesture followed it")
+
     def on_event(self, ctrl, event=None):
         event = ctrl.get_current_event()
         if event is None:
             return False
         kind = event.get_event_type()
+        if kind in (Gdk.EventType.TOUCHPAD_SWIPE, Gdk.EventType.TOUCHPAD_PINCH):
+            self.note_gesture()
+        elif kind == Gdk.EventType.TOUCHPAD_HOLD and event.get_n_fingers() >= 3:
+            self.note_gesture()                     # three or more fingers resting: a swipe is coming, not a click
         if kind == Gdk.EventType.TOUCHPAD_SWIPE:
             return self.on_touchpad_swipe(event)
         if kind in TOUCH_EVENTS:
@@ -756,6 +797,10 @@ class Launchpad(Gtk.ApplicationWindow):
     def press(self, x, y, touch=False):
         """Mouse button 1 or a finger down at (x, y). True if Launchpad handles it (an icon or the background)."""
         what, cell = self.classify(x, y)
+        if not touch and what in ("cell", "background") and time.monotonic() - self.gesture_at < GESTURE_QUIET_S:
+            self.cancel_press()
+            debug("press ignored: right after a touchpad gesture")
+            return True
         if what == "cell" and self.cells:
             self.cancel_press()
             timer = GLib.timeout_add(LONG_PRESS_MS, self.begin_drag)
@@ -782,14 +827,29 @@ class Launchpad(Gtk.ApplicationWindow):
             if cancelled:
                 return True
             if pending["cell"] is not None:
-                if self.folder is None:
-                    self.activate_entry(pending["cell"].entry)
+                if pending["touch"]:
+                    self.click_cell(pending["cell"])        # a tap on the touchscreen: at once
                 else:
-                    self.launch(pending["cell"].entry.app)
+                    if self.confirm_id:
+                        GLib.source_remove(self.confirm_id)
+                    self.confirm_id = GLib.timeout_add(CLICK_CONFIRM_MS, self.confirm_click, pending["cell"])
             elif pending["bg"]:
                 self.background_click()
             return True
         return False
+
+    def confirm_click(self, cell):
+        self.confirm_id = 0
+        if cell.get_root() is self and not self.closing:
+            self.click_cell(cell)
+        return GLib.SOURCE_REMOVE
+
+    def click_cell(self, cell):
+        """A single click / tap on an icon: open the app (or the folder)."""
+        if self.folder is None:
+            self.activate_entry(cell.entry)
+        else:
+            self.launch(cell.entry.app)
 
     def motion(self, x, y):
         if self.pan is not None:
@@ -889,12 +949,11 @@ class Launchpad(Gtk.ApplicationWindow):
         self.pending = None
 
     def background_click(self):
+        """The empty background: closes the settings or a folder, never Launchpad itself (Escape or the X button do)."""
         if self.spanel is not None:
             self.close_settings()
         elif self.folder is not None:
             self.close_folder()
-        else:
-            self.close_pad()
 
     def begin_drag(self):
         pending, self.pending = self.pending, None
@@ -1240,6 +1299,8 @@ class Launchpad(Gtk.ApplicationWindow):
     def on_scroll(self, ctrl, dx, dy):
         if self.spanel is not None:
             return Gdk.EVENT_PROPAGATE
+        if ctrl.get_unit() != Gdk.ScrollUnit.WHEEL:
+            self.note_gesture()                     # two fingers on the touchpad
         if self.folder is not None or not self.cells:
             return Gdk.EVENT_STOP
         delta = dy if abs(dy) >= abs(dx) else dx
@@ -1358,15 +1419,10 @@ class Launchpad(Gtk.ApplicationWindow):
         GLib.timeout_add(120, self.close_pad)       # let the launch (and its focus token) go out first
 
     def on_active(self, *args):
+        # losing focus no longer closes Launchpad (a notification, the on-screen keyboard or a stray click took it
+        # away and Launchpad "just disappeared"): Escape and the X button are the only ways out
         if self.is_active():
             self.was_active = True
-        elif self.was_active and not self.closing:
-            GLib.timeout_add(200, self.close_if_inactive)
-
-    def close_if_inactive(self):
-        if not self.is_active() and self.drag is None:
-            self.close_pad()
-        return GLib.SOURCE_REMOVE
 
     def close_pad(self):
         if not self.closing:
@@ -1522,11 +1578,12 @@ class App(Gtk.Application):
         return 0
 
     def toggle(self, settings=False, open_only=False):
+        """Open Launchpad; if it is open already, bring it forward (or open its settings). It never closes it."""
         if self.win is not None:
             if open_only:
                 self.win.open_settings()
             else:
-                self.win.close_pad()
+                self.win.present()
             return GLib.SOURCE_REMOVE
         apps = load_apps()
         self.layout = Layout()
