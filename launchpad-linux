@@ -91,6 +91,10 @@ CLICK_CONFIRM_MS = 160      # a click opens its app this much later, unless a sw
 MOVE_CANCEL_PX = 12.0       # pressing and moving this far picks the icon up at once (a mouse drag, a three finger drag)
 EDGE_PX = 70                # holding a dragged icon this close to the screen edge turns the page
 EDGE_MS = 650
+OPEN_S, OPEN_ZOOM = 0.32, 1.10    # opening: the icons come from 110 % to their place
+CLOSE_S, CLOSE_ZOOM = 0.20, 1.08  # closing: they grow to 108 % and fade
+FOLDER_IN_S, FOLDER_OUT_S = 0.26, 0.19   # a folder grows out of its icon and shrinks back into it
+SLOWMO = float(os.environ.get("LP_SLOWMO", "1"))   # >1: play the animations slower (to look at them)
 BENCH = bool(os.environ.get("LP_BENCH"))            # play a fixed script (open, keys, pages, swipe, folder) and quit
 FRAMES = bool(os.environ.get("LP_FRAMES")) or BENCH  # print the time between frames on stderr
 SOLO = bool(os.environ.get("LP_SOLO")) or BENCH      # a test copy next to the running background program (no tray)
@@ -101,6 +105,34 @@ FALLBACK = {
     "mSurfaceVariant": "#313244", "mOnSurfaceVariant": "#a6adc8", "mOutline": "#6c7086", "mHover": "#45475a",
     "mOnHover": "#cdd6f4", "mError": "#f38ba8",
 }
+
+
+SETTINGS_PATH = os.path.expanduser("~/.config/launchpad-linux/settings.json")
+SELECTIONS = [("glass", "Glass"), ("soft", "Soft"), ("rim", "Rim"), ("glow", "Glow")]
+
+
+def load_settings() -> dict:
+    """The look and the grid: {"selection": one of SELECTIONS, "columns": n or None (auto), "rows": n or None}."""
+    data = {}
+    try:
+        with open(SETTINGS_PATH) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        pass
+    if not isinstance(data, dict):
+        data = {}
+    sel = data.get("selection") if data.get("selection") in dict(SELECTIONS) else "soft"
+    cols = data.get("columns") if isinstance(data.get("columns"), int) and 3 <= data["columns"] <= 16 else None
+    rows = data.get("rows") if isinstance(data.get("rows"), int) and 2 <= data["rows"] <= 10 else None
+    return {"selection": os.environ.get("LP_SELECTION") or sel, "columns": cols, "rows": rows}
+
+
+def save_settings(settings: dict):
+    os.makedirs(os.path.dirname(SETTINGS_PATH), exist_ok=True)
+    tmp = SETTINGS_PATH + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({k: settings.get(k) for k in ("selection", "columns", "rows")}, f, indent=2)
+    os.replace(tmp, SETTINGS_PATH)
 
 
 def load_palette() -> dict:
@@ -182,9 +214,26 @@ button.close:active {{ background-image: linear-gradient(to top, rgba(255, 255, 
 .panel scrolledwindow, .panel list {{ background: none; }}
 .panel row {{ background: none; border-radius: 10px; }}
 .panel row:hover {{ background-color: rgba(0, 0, 0, 0.32); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15); }}
-.panel entry, .panel searchentry {{ background-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.39), rgba(0, 0, 0, 0.22));
+.panel entry {{ background-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.39), rgba(0, 0, 0, 0.22));
   color: {text}; border-radius: 9px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); }}
-.panel searchentry:focus-within {{ box-shadow: inset 0 0 0 1px {rgba(p['mPrimary'], 0.85)}; }}
+.panel entry.search {{ min-height: 38px; border-image: none; padding: 0 14px; border-radius: 999px; border: none; outline: none;
+  color: {text}; background-color: transparent;
+  background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.045));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), inset 0 0 0 1px rgba(255, 255, 255, 0.13),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.22), 0 2px 8px rgba(0, 0, 0, 0.18);
+  transition: box-shadow 160ms, background-image 160ms; }}
+.panel entry.search:hover {{ background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.06)); }}
+.panel entry.search:focus-within {{
+  background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.07));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), inset 0 0 0 1px {rgba(p['mPrimary'], 0.70)},
+    0 0 0 3px {rgba(p['mPrimary'], 0.18)}, 0 2px 10px rgba(0, 0, 0, 0.22); }}
+.panel entry.search > image {{ color: rgba(255, 255, 255, 0.55); margin-right: 4px; }}
+.panel entry.search text {{ background: none; color: {text}; }}
+.panel entry.search text placeholder {{ color: rgba(255, 255, 255, 0.42); }}
+.panel .mini-folder {{ border-radius: 10px; padding: 3px;
+  background-image: linear-gradient(135deg, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0.07));
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.50), inset -1px -1px 0 rgba(255, 255, 255, 0.12),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06), 0 1px 4px rgba(0, 0, 0, 0.35); }}
 .panel entry.panel-title, .panel entry.panel-title:focus, .panel entry.panel-title:focus-within {{
   background: none; box-shadow: none; border: none; outline: none; outline-width: 0; outline-color: transparent; }}
 .panel entry.panel-title text, .panel entry.panel-title text:focus {{ background: none; box-shadow: none; outline: none; outline-width: 0; }}
@@ -194,9 +243,36 @@ button.close:active {{ background-image: linear-gradient(to top, rgba(255, 255, 
     inset 0 0 0 1px rgba(255, 255, 255, 0.14); }}
 .panel button.text:hover {{ background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0.18)); }}
 .panel button.text:active {{ background-image: linear-gradient(to top, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.10)); }}
-.panel switch {{ background-color: #4d4d57; border-radius: 99px; border: none; }}
-.panel switch:checked {{ background-color: #2fb457; }}
-.panel switch slider {{ background: #ffffff; border-radius: 99px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }}
+.panel .card {{ background-color: rgba(0, 0, 0, 0.20); border-radius: 12px; padding: 12px 14px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }}
+.panel button.seg {{ background-image: none; background-color: rgba(255, 255, 255, 0.06); color: #c3c3cd; border: none;
+  border-radius: 0; padding: 6px 14px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10); }}
+.panel button.seg:first-child {{ border-radius: 999px 0 0 999px; }}
+.panel button.seg:last-child {{ border-radius: 0 999px 999px 0; }}
+.panel button.seg:hover {{ background-color: rgba(255, 255, 255, 0.12); }}
+.panel button.seg:checked {{ color: {text};
+  background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.14));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.46), inset 0 0 0 1px rgba(255, 255, 255, 0.22); }}
+.panel spinbutton {{ background-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.39), rgba(0, 0, 0, 0.22));
+  background-color: transparent; color: {text}; border-radius: 9px; border: none;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); }}
+.panel spinbutton:focus-within {{ box-shadow: inset 0 0 0 1px {rgba(p['mPrimary'], 0.85)}; }}
+.panel spinbutton text {{ background: none; color: {text}; min-width: 28px; }}
+.panel spinbutton button {{ background: none; border: none; box-shadow: none; color: #c3c3cd; }}
+.panel spinbutton button:hover {{ background-color: rgba(255, 255, 255, 0.12); color: {text}; }}
+.panel switch {{ min-width: 46px; min-height: 26px; border: none; border-radius: 99px; background-color: transparent;
+  background-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.50), rgba(0, 0, 0, 0.26));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18), inset 0 1px 3px rgba(0, 0, 0, 0.45);
+  transition: background-image 160ms, box-shadow 160ms; }}
+.panel switch:checked {{ background-image: linear-gradient(to bottom, rgba(47, 180, 87, 0.55), rgba(47, 180, 87, 0.85));
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.40),
+    0 0 10px rgba(47, 180, 87, 0.30); }}
+.panel switch slider {{ min-width: 22px; min-height: 22px; margin: 2px; border: none; border-radius: 99px;
+  background-color: transparent;
+  background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.98), rgba(222, 226, 236, 0.86));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.65),
+    inset 0 -2px 2px rgba(0, 0, 0, 0.10); }}
+.panel switch:hover slider {{ background-image: linear-gradient(to bottom, #ffffff, rgba(236, 238, 245, 0.95)); }}
 """
 
 
@@ -208,6 +284,7 @@ button.close:active {{ background-image: linear-gradient(to top, rgba(255, 255, 
 
 DROP_K, DROP_C = 700.0, 40.0          # the drop's spring: stiffness, damping (mass 1)
 DROP_STRETCH_PX = 10.0                # longer by up to this while it moves fast
+TILT_DEG, TILT_LIFT, TILT_RATE = 9.0, 0.05, 14.0   # the mouse on the chosen app: tilt, lift, how fast it follows
 GLASS_RIM = [(0.0, 0.75), (0.33, 0.22), (0.66, 0.12), (1.0, 0.50)]   # a line of light from the top left
 _TEXTURES = {}
 
@@ -232,7 +309,7 @@ def tile_margin(side):
     return math.ceil(side * 0.16)      # room around the square for its shadow
 
 
-def make_glass_tile(side, scale):
+def make_glass_tile(side, scale, k=1.0):
     """A square of clear glass: a faint body, a curved rim on all four sides where the light is bent (bright bands
     that fade inward, a dark ring where the light leaves, a little colour split), a highlight in the top left and one
     in the bottom right where the light comes out again, a thin rim of light and a soft shadow outside only."""
@@ -247,20 +324,20 @@ def make_glass_tile(side, scale):
     e = side * 0.075                   # width of the curved rim
     # the shadow, only outside of the glass (seen through it, it would make the glass grey)
     cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
-    for k in range(10):
-        g = 1.0 + k * side * 0.011
+    for i in range(10):
+        g = 1.0 + i * side * 0.011
         cr.new_path()
         rounded_path(cr, -g, -g + side * 0.035, side + 2 * g, side + 2 * g, r + g)
         rounded_path(cr, 0, 0, side, side, r)
-        cr.set_source_rgba(0, 0, 0, 0.028 * (1 - k / 10) ** 1.4)
+        cr.set_source_rgba(0, 0, 0, 0.028 * k * (1 - i / 10) ** 1.4)
         cr.fill()
     cr.set_fill_rule(cairo.FILL_RULE_WINDING)
     cr.save()
     rounded_path(cr, 0, 0, side, side, r)
     cr.clip()
     body = cairo.LinearGradient(0, 0, 0, side)
-    body.add_color_stop_rgba(0, 1, 1, 1, 0.11)
-    body.add_color_stop_rgba(1, 1, 1, 1, 0.04)
+    body.add_color_stop_rgba(0, 1, 1, 1, 0.11 * k)
+    body.add_color_stop_rgba(1, 1, 1, 1, 0.04 * k)
     cr.set_source(body)
     cr.paint()
     # the bent light along the four edges: bright at the edge, fading inward; lit most from the top left, and again
@@ -268,7 +345,7 @@ def make_glass_tile(side, scale):
     n = max(8, int(e * 2.5))
     for i in range(n):
         t = i / n
-        a = 0.24 * (1 - t) ** 2.4
+        a = 0.24 * k * (1 - t) ** 2.4
         grad = cairo.LinearGradient(0, 0, side, side)
         grad.add_color_stop_rgba(0.0, 1, 1, 1, a)
         grad.add_color_stop_rgba(0.5, 1, 1, 1, a * 0.38)
@@ -282,15 +359,15 @@ def make_glass_tile(side, scale):
     for i, a in enumerate((0.03, 0.05, 0.03)):
         inset = e + 0.4 + i * 0.9
         rounded_path(cr, inset, inset, side - 2 * inset, side - 2 * inset, max(1.0, r - inset))
-        cr.set_source_rgba(0, 0, 0, a)
+        cr.set_source_rgba(0, 0, 0, a * k)
         cr.set_line_width(1.0)
         cr.stroke()
     # the colours split a little at the edge, like real glass (blue on the lit side, warm on the other)
     split = cairo.LinearGradient(0, 0, side, side)
-    split.add_color_stop_rgba(0.0, 0.55, 0.80, 1.0, 0.20)
+    split.add_color_stop_rgba(0.0, 0.55, 0.80, 1.0, 0.20 * k)
     split.add_color_stop_rgba(0.45, 0.55, 0.80, 1.0, 0.0)
     split.add_color_stop_rgba(0.55, 1.0, 0.62, 0.45, 0.0)
-    split.add_color_stop_rgba(1.0, 1.0, 0.62, 0.45, 0.16)
+    split.add_color_stop_rgba(1.0, 1.0, 0.62, 0.45, 0.16 * k)
     inset = 2.2
     rounded_path(cr, inset, inset, side - 2 * inset, side - 2 * inset, r - inset)
     cr.set_source(split)
@@ -299,16 +376,16 @@ def make_glass_tile(side, scale):
     # highlights: a broad one in the top left, a small one in the bottom right
     for cx, cy, rad, a in ((side * 0.16, side * 0.10, side * 0.55, 0.14), (side * 0.90, side * 0.94, side * 0.30, 0.07)):
         hl = cairo.RadialGradient(cx, cy, 0, cx, cy, rad)
-        hl.add_color_stop_rgba(0, 1, 1, 1, a)
+        hl.add_color_stop_rgba(0, 1, 1, 1, a * k)
         hl.add_color_stop_rgba(1, 1, 1, 1, 0)
         cr.set_source(hl)
         cr.paint()
     cr.restore()
     # the rim: a thin line of light from the top left, and fainter lines inside
-    for inset, k in ((0.5, 0.85), (1.5, 0.22)):
+    for inset, kk in ((0.5, 0.85), (1.5, 0.22)):
         grad = cairo.LinearGradient(0, 0, side, side)
         for off, al in GLASS_RIM:
-            grad.add_color_stop_rgba(off, 1, 1, 1, al * k)
+            grad.add_color_stop_rgba(off, 1, 1, 1, al * kk * (0.4 + 0.6 * k))
         rounded_path(cr, inset, inset, side - 2 * inset, side - 2 * inset, max(1.0, r - inset))
         cr.set_source(grad)
         cr.set_line_width(1.0)
@@ -316,11 +393,11 @@ def make_glass_tile(side, scale):
     return texture_from_surface(surface)
 
 
-def glass_tile(side, scale):
-    key = ("tile", side, round(scale, 3))
+def glass_tile(side, scale, k=1.0):
+    key = ("tile", side, round(scale, 3), k)
     if key not in _TEXTURES:
         t = time.perf_counter()
-        _TEXTURES[key] = make_glass_tile(side, scale)
+        _TEXTURES[key] = make_glass_tile(side, scale, k)
         if FRAMES:
             print(f"glass tile {side}px x{scale:.2f} made in {(time.perf_counter() - t) * 1000:.1f} ms", file=sys.stderr)
     return _TEXTURES[key]
@@ -330,6 +407,13 @@ def screen_scale(widget):
     native = widget.get_native() if widget is not None else None
     surface = native.get_surface() if native is not None else None
     return surface.get_scale() if surface is not None else 1.0
+
+
+def tilt_transform(cx, cy, rx, ry, k):
+    """Turn by rx / ry degrees about the point (cx, cy), seen in perspective, and scale by k."""
+    t = Gsk.Transform().translate(Graphene.Point().init(cx, cy)).perspective(900.0)
+    t = t.rotate_3d(rx, Graphene.Vec3.x_axis()).rotate_3d(ry, Graphene.Vec3.y_axis()).scale(k, k)
+    return t.translate(Graphene.Point().init(-cx, -cy))
 
 
 def _rect(x, y, w, h):
@@ -348,9 +432,10 @@ class DropLayer(Gtk.Widget):
     spring (stiffness 700, damping 40), a little longer while it moves fast. It lies under the icons, in the same
     coordinates as them, so it moves with the pages. Only it is drawn while it moves."""
 
-    def __init__(self, accent):
+    def __init__(self, accent, style="soft"):
         super().__init__()
         self.accent = accent
+        self.style = style            # how the chosen app looks: glass, soft, rim or glow (SELECTIONS)
         self.set_can_target(False)
         self.target = None            # the widget to sit on
         self.pos = None               # [x, y, w, h]
@@ -358,53 +443,100 @@ class DropLayer(Gtk.Widget):
         self.last = None
         self.tick_id = 0
         self.snap = True
+        self.settle = 0
+        self.light = None             # where the mouse is on the chosen app: (u, v), -1..1 from its middle
+        self.tl = [0.0, 0.0, 0.0]     # the tilt / light as shown: u, v and how much (0..1)
 
     def follow(self, widget, snap=False):
+        if widget is not self.target:
+            self.flatten()
+            self.tl = [0.0, 0.0, 0.0]
         self.target = widget
+        self.settle = 0
         self.snap = self.snap or snap
+        self.wake()
+
+    def wake(self):
         if not self.tick_id:
             self.last = None
             self.tick_id = self.add_tick_callback(self.tick)
+
+    def flatten(self):
+        if self.target is not None and hasattr(self.target, "set_tilt"):
+            self.target.set_tilt(0.0, 0.0, 1.0)
+
+    def pointer(self, at):
+        """The mouse over the chosen app (Apple TV): `at` = (x, y) in this layer, or None (gone, or the keyboard)."""
+        light = None
+        if at is not None and self.pos is not None and self.target is not None:
+            x, y, w, h = self.pos
+            u, v = (at[0] - x - w / 2) / (w / 2), (at[1] - y - h / 2) / (h / 2)
+            if abs(u) <= 1.0 and abs(v) <= 1.0:
+                light = (u, v)
+        if light != self.light:
+            self.light = light
+            self.wake()
 
     def goal(self):
         if self.target is None or self.target.get_parent() is None:
             return None
         ok, b = self.target.compute_bounds(self)
-        if not ok or b.get_width() < 2:
+        if not ok or b.get_width() < 24:       # not laid out yet (a new grid's first frame: 16 px at 0, 0)
             return None
         pad = max(b.get_width(), b.get_height()) * 0.10
         return [b.get_x() - pad, b.get_y() - pad, b.get_width() + 2 * pad, b.get_height() + 2 * pad]
 
     def tick(self, widget, clock):
-        goal = self.goal()
-        if goal is None:
-            return GLib.SOURCE_CONTINUE if self.target is not None else self.stop()
         now = clock.get_frame_time() / 1e6
         dt = 0.004 if self.last is None else min(0.05, max(0.0, now - self.last))
         self.last = now
-        if self.pos is None or self.snap:
+        busy = False
+        goal = self.goal()
+        if goal is None:
+            busy = self.target is not None          # waiting for the layout
+        elif self.pos is None or self.snap:
             self.pos, self.vel, self.snap = list(goal), [0.0, 0.0], False
-            self.queue_draw()
-            return self.stop()
-        self.pos[2:] = goal[2:]
-        t_left = dt
-        while t_left > 1e-6:                  # small steps keep the spring stable at any frame rate
-            h = min(t_left, 1 / 480)
-            for k in (0, 1):
-                self.vel[k] += (-DROP_K * (self.pos[k] - goal[k]) - DROP_C * self.vel[k]) * h
-                self.pos[k] += self.vel[k] * h
-            t_left -= h
+            self.settle = 8                         # watch a few more frames: the place may still change
+            busy = True
+        elif self.settle > 0 and self.vel == [0.0, 0.0]:
+            self.settle -= 1
+            self.pos = list(goal)
+            busy = self.settle > 0
+        else:
+            self.pos[2:] = goal[2:]
+            t_left = dt
+            while t_left > 1e-6:                  # small steps keep the spring stable at any frame rate
+                h = min(t_left, 1 / 480)
+                for k in (0, 1):
+                    self.vel[k] += (-DROP_K * (self.pos[k] - goal[k]) - DROP_C * self.vel[k]) * h
+                    self.pos[k] += self.vel[k] * h
+                t_left -= h
+            if math.hypot(self.pos[0] - goal[0], self.pos[1] - goal[1]) < 0.3 and math.hypot(*self.vel) < 8:
+                self.pos, self.vel = list(goal), [0.0, 0.0]
+            else:
+                busy = True
+        # the tilt and the light follow the mouse softly, and settle back when it leaves
+        want = (self.light[0], self.light[1], 1.0) if self.light else (self.tl[0], self.tl[1], 0.0)
+        a = 1 - math.exp(-dt * TILT_RATE)
+        for i in range(3):
+            self.tl[i] += (want[i] - self.tl[i]) * a
+        if max(abs(want[i] - self.tl[i]) for i in range(3)) > 0.002:
+            busy = True
+        else:
+            self.tl = list(want)
+        if self.target is not None and hasattr(self.target, "set_tilt"):
+            u, v, lift = self.tl
+            self.target.set_tilt(-v * TILT_DEG * lift, u * TILT_DEG * lift, 1.0 + TILT_LIFT * lift)
         self.queue_draw()
-        if math.hypot(self.pos[0] - goal[0], self.pos[1] - goal[1]) < 0.3 and math.hypot(*self.vel) < 8:
-            self.pos, self.vel = list(goal), [0.0, 0.0]
-            return self.stop()
-        return GLib.SOURCE_CONTINUE
+        return GLib.SOURCE_CONTINUE if busy else self.stop()
 
     def stop(self):
         self.tick_id = 0
         return GLib.SOURCE_REMOVE
 
     def hide_drop(self):
+        self.flatten()
+        self.light, self.tl = None, [0.0, 0.0, 0.0]
         self.target = None
         self.pos = None
         self.queue_draw()
@@ -419,15 +551,179 @@ class DropLayer(Gtk.Widget):
             grow = min(DROP_STRETCH_PX, speed / 300.0)
             gx, gy = grow * abs(vx) / speed, grow * abs(vy) / speed
             x, y, w, h = x - gx / 2, y - gy / 2, w + gx, h + gy
-        side = round(self.pos[2])              # the glass square: one finished picture per size, copied
-        m = tile_margin(side) * w / side
-        snapshot.append_texture(glass_tile(side, screen_scale(self)), _rect(x - m, y - m, w + 2 * m, h + 2 * m))
+        u, v, lift = self.tl
+        if lift > 0.001:                       # tilted toward the mouse like the icon on it (Apple TV)
+            snapshot.save()
+            snapshot.transform(tilt_transform(x + w / 2, y + h / 2, -v * TILT_DEG * lift, u * TILT_DEG * lift,
+                                              1.0 + TILT_LIFT * lift))
+        box = _rect(x, y, w, h)
         shape = Gsk.RoundedRect()
-        shape.init_from_rect(_rect(x, y, w, h), min(w, h) * 0.235)
-        snapshot.push_rounded_clip(shape)          # a faint tint of the accent in the glass
-        snapshot.append_linear_gradient(_rect(x, y, w, h), Graphene.Point().init(x, y), Graphene.Point().init(x, y + h),
-                                        [_stop(0.0, _rgba(self.accent, 0.16)), _stop(1.0, _rgba(self.accent, 0.07))])
+        shape.init_from_rect(box, min(w, h) * 0.235)
+        style = self.style
+        if style in ("glass", "soft"):           # the glass square: one finished picture per size, copied
+            side = round(self.pos[2])
+            m = tile_margin(side) * w / side
+            strength = 1.0 if style == "glass" else 0.5
+            snapshot.append_texture(glass_tile(side, screen_scale(self), strength),
+                                    _rect(x - m, y - m, w + 2 * m, h + 2 * m))
+        snapshot.push_rounded_clip(shape)
+        p0, p1 = Graphene.Point().init(x, y), Graphene.Point().init(x, y + h)
+        if style == "glass":                     # a faint tint of the accent in the glass
+            snapshot.append_linear_gradient(box, p0, p1, [_stop(0.0, _rgba(self.accent, 0.16)),
+                                                          _stop(1.0, _rgba(self.accent, 0.07))])
+        elif style == "rim":                     # only a breath of light and a thin rim (below)
+            snapshot.append_linear_gradient(box, p0, p1, [_stop(0.0, _rgba("#ffffff", 0.07)),
+                                                          _stop(1.0, _rgba("#ffffff", 0.025))])
+        elif style == "glow":                    # no square: a soft light behind the icon
+            c = Graphene.Point().init(x + w / 2, y + h / 2)
+            snapshot.append_radial_gradient(box, c, w * 0.55, h * 0.55, 0.0, 1.0,
+                                            [_stop(0.0, _rgba("#ffffff", 0.24)), _stop(0.6, _rgba("#ffffff", 0.07)),
+                                             _stop(1.0, _rgba("#ffffff", 0.0))])
+        if lift > 0.001:                       # the light under the mouse
+            lx, ly = x + w / 2 + u * w / 2, y + h / 2 + v * h / 2
+            r = w * 0.85
+            snapshot.append_radial_gradient(_rect(x, y, w, h), Graphene.Point().init(lx, ly), r, r, 0.0, 1.0,
+                                            [_stop(0.0, _rgba("#ffffff", 0.30 * lift)),
+                                             _stop(0.45, _rgba("#ffffff", 0.08 * lift)),
+                                             _stop(1.0, _rgba("#ffffff", 0.0))])
         snapshot.pop()
+        if style == "rim":
+            snapshot.append_border(shape, [1.0] * 4, [_rgba("#ffffff", 0.42), _rgba("#ffffff", 0.16),
+                                                      _rgba("#ffffff", 0.10), _rgba("#ffffff", 0.30)])
+        if lift > 0.001 and style != "glow":   # the edge nearest the mouse catches more light
+            snapshot.append_border(shape, [1.3] * 4, [_rgba("#ffffff", 0.55 * lift * max(0.0, -v)),
+                                                      _rgba("#ffffff", 0.55 * lift * max(0.0, u)),
+                                                      _rgba("#ffffff", 0.55 * lift * max(0.0, v)),
+                                                      _rgba("#ffffff", 0.55 * lift * max(0.0, -u))])
+        if lift > 0.001:
+            snapshot.restore()
+
+
+def ease_out(t):
+    return 1 - (1 - t) ** 3
+
+
+def ease_in_out(t):
+    return 2 * t * t if t < 0.5 else 1 - (-2 * t + 2) ** 2 / 2
+
+
+class Motion(Gtk.Widget):
+    """Holds one widget and draws it scaled about its centre, moved and faded: only its picture moves, nothing is laid
+    out again, and the child's own drawing stays cached (a transform per frame)."""
+
+    def __init__(self, child, picture=False):
+        super().__init__()
+        self.child = child
+        child.set_parent(self)
+        self.k, self.dx, self.dy, self.alpha = 1.0, 0.0, 0.0, 1.0
+        self.tilt = None           # (rx, ry, k): turned toward the mouse (the chosen app's icon)
+        self.picture = picture     # True: while it moves, one picture of the child is taken and only that is scaled
+        self.tex = None            # (letters drawn at a new size in every frame were too slow for a full screen)
+
+    def do_dispose(self):
+        if self.child is not None:
+            self.child.unparent()
+            self.child = None
+        Gtk.Widget.do_dispose(self)
+
+    def do_get_request_mode(self):
+        return Gtk.SizeRequestMode.CONSTANT_SIZE
+
+    def do_measure(self, orientation, for_size):
+        return self.child.measure(orientation, for_size)
+
+    def do_size_allocate(self, w, h, baseline):
+        if self.tilt is not None:
+            self.child.allocate(w, h, baseline, tilt_transform(w / 2, h / 2, *self.tilt))
+            return
+        if self.picture:
+            self.child.allocate(w, h, baseline, None)
+            return
+        t = Gsk.Transform().translate(Graphene.Point().init(w / 2 + self.dx, h / 2 + self.dy))
+        t = t.scale(self.k, self.k).translate(Graphene.Point().init(-w / 2, -h / 2))
+        self.child.allocate(w, h, baseline, t)
+
+    def do_snapshot(self, snapshot):
+        if self.alpha <= 0.002:
+            return
+        still = self.k == 1.0 and self.dx == 0.0 and self.dy == 0.0 and self.alpha >= 0.998
+        if self.picture and not still:
+            if self.tex is None:
+                self.tex = self.take_picture()
+            if self.tex is not None:
+                w, h = self.get_width(), self.get_height()
+                snapshot.push_opacity(self.alpha)
+                snapshot.save()
+                snapshot.translate(Graphene.Point().init(w / 2 + self.dx, h / 2 + self.dy))
+                snapshot.scale(self.k, self.k)
+                snapshot.translate(Graphene.Point().init(-w / 2, -h / 2))
+                snapshot.append_texture(self.tex, _rect(0, 0, w, h))
+                snapshot.restore()
+                snapshot.pop()
+                return
+        if self.alpha < 0.998:
+            snapshot.push_opacity(self.alpha)
+        self.snapshot_child(self.child, snapshot)
+        if self.alpha < 0.998:
+            snapshot.pop()
+
+    def take_picture(self):
+        """The child as it looks now, as one texture at the screen's pixels."""
+        w, h = self.get_width(), self.get_height()
+        native = self.get_native()
+        renderer = native.get_renderer() if native is not None else None
+        if renderer is None or w < 2:
+            return None
+        snap = Gtk.Snapshot()
+        self.snapshot_child(self.child, snap)
+        node = snap.to_node()
+        if node is None:
+            return None
+        scale = screen_scale(self)
+        node = Gsk.TransformNode.new(node, Gsk.Transform().scale(scale, scale))
+        return renderer.render_texture(node, _rect(0, 0, math.ceil(w * scale), math.ceil(h * scale)))
+
+    def set_tilt(self, rx, ry, k):
+        tilt = None if abs(rx) < 0.01 and abs(ry) < 0.01 and abs(k - 1) < 0.0005 else (rx, ry, k)
+        if tilt != self.tilt:
+            self.tilt = tilt
+            self.queue_allocate()
+
+    def set(self, k=1.0, dx=0.0, dy=0.0, alpha=1.0):
+        moved = (k, dx, dy) != (self.k, self.dx, self.dy)
+        self.k, self.dx, self.dy, self.alpha = k, dx, dy, alpha
+        if self.picture:
+            if k == 1.0 and dx == 0.0 and dy == 0.0 and alpha >= 0.998:
+                self.tex = None                  # at rest: the real widgets again
+        elif moved:
+            self.queue_allocate()
+        self.queue_draw()
+
+
+def animate(widget, duration, step, done=None):
+    """Call step(t) once per frame shown, t from 0 to 1 over `duration` seconds; the clock starts with the first frame
+    (slow work before it does not eat the beginning). Returns a function that stops it."""
+    state = {"t0": None, "id": 0}
+
+    def tick(w, clock):
+        now = clock.get_frame_time() / 1e6
+        if state["t0"] is None:
+            state["t0"] = now
+        t = min(1.0, (now - state["t0"]) / (duration * SLOWMO))
+        step(t)
+        if t >= 1.0:
+            state["id"] = 0
+            if done:
+                done()
+            return GLib.SOURCE_REMOVE
+        return GLib.SOURCE_CONTINUE
+    state["id"] = widget.add_tick_callback(tick)
+
+    def stop():
+        if state["id"]:
+            widget.remove_tick_callback(state["id"])
+            state["id"] = 0
+    return stop
 
 
 def _stop(offset, rgba):
@@ -545,6 +841,29 @@ def make_icon(entry, icon: int) -> Gtk.Widget:
     return image
 
 
+def mini_folder(folder, side=36):
+    """A folder in the settings list: a small square of glass with its first four apps, like the folder in the grid."""
+    box = Gtk.Box()
+    box.add_css_class("mini-folder")
+    box.set_size_request(side, side)
+    box.set_valign(Gtk.Align.CENTER)
+    box.set_halign(Gtk.Align.START)
+    box.set_hexpand(False)
+    box.set_margin_start(2)
+    box.set_margin_end(2)
+    grid = Gtk.Grid(row_homogeneous=True, column_homogeneous=True, row_spacing=2, column_spacing=2)
+    grid.set_hexpand(True)
+    grid.set_hexpand_set(True)
+    grid.set_halign(Gtk.Align.CENTER)
+    grid.set_valign(Gtk.Align.CENTER)
+    for n, app in enumerate(folder.apps[:4]):
+        img = Gtk.Image.new_from_gicon(icon_for(app))
+        img.set_pixel_size(int(side * 0.36))
+        grid.attach(img, n % 2, n // 2, 1, 1)
+    box.append(grid)
+    return box
+
+
 class Cell(Gtk.Box):
     """One app or folder in a grid: the picture over its name."""
 
@@ -558,7 +877,7 @@ class Cell(Gtk.Box):
         self.set_valign(Gtk.Align.CENTER)
         slot = Gtk.Box()                           # the same height for apps and folders: the names share one baseline
         slot.set_size_request(-1, int(icon * 1.08))
-        picture = make_icon(entry, icon)
+        picture = Motion(make_icon(entry, icon))   # it tilts toward the mouse when chosen
         self.tile = picture                        # the drop sits around this
         picture.set_hexpand(True)
         picture.set_halign(Gtk.Align.CENTER)
@@ -642,6 +961,9 @@ class Launchpad(Gtk.ApplicationWindow):
         self.pages = []
         self.dots = []
         self.icon = 96
+        self.grid_timer = 0
+        self.css = None            # this window's style sheet (made again when the grid changes the icon size)
+        self.settings = load_settings()
         self.cell_w = self.cell_h = 100
         self.W = self.H = 0
         self.typed = ""
@@ -664,6 +986,8 @@ class Launchpad(Gtk.ApplicationWindow):
         self.opened = time.monotonic()
         self.folder = None         # the folder whose panel is open
         self.fpanel = None
+        self.fmotion = None
+        self.fanim_stop = None
         self.ftitle = None
         self.fcells = []
         self.fsel = 0
@@ -690,7 +1014,11 @@ class Launchpad(Gtk.ApplicationWindow):
         self.root.add_css_class("root")
         self.root.set_hexpand(True)
         self.root.set_vexpand(True)
-        self.overlay.set_child(self.root)
+        self.zoom = Motion(self.root, picture=True)    # opening / closing: the icons zoom (old macOS Launchpad)
+        self.zoom.set_hexpand(True)
+        self.zoom.set_vexpand(True)
+        self.overlay.set_child(self.zoom)
+        self.zoom_stop = None
 
         # keyboard (capture phase: it must work whatever has focus), pointer, scroll, raw buttons for press-and-hold
         keys = Gtk.EventControllerKey()
@@ -724,22 +1052,31 @@ class Launchpad(Gtk.ApplicationWindow):
         self.build(w, h)
         return GLib.SOURCE_REMOVE
 
-    def build(self, w, h):
-        self.W, self.H = w, h
-        self.icon = max(64, min(176, int(h * 0.105)))
-        nominal_w, nominal_h = int(self.icon * 1.75), self.icon + 64
-        css = Gtk.CssProvider()
-        css.load_from_string(make_css(self.palette, self.icon))
-        Gtk.StyleContext.add_provider_for_display(self.get_display(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER)
-
+    def size_grid(self):
+        """Columns, rows, cell and icon sizes: from the settings, or as many as fit with comfortable room (auto).
+        The cells are spread over the whole screen; with more of them than fit, the icons get smaller."""
+        w, h = self.W, self.H
         top, bottom = 84, 70
-        # how many fit with comfortable room; then the cells are spread over the whole screen
-        self.cols = max(2, int(w * 0.92 // nominal_w))
-        self.rows = max(1, int((h - top - bottom - 24) // nominal_h))
+        icon = max(64, min(176, int(h * 0.105)))
+        nominal_w, nominal_h = int(icon * 1.75), icon + 64
+        self.auto_cols = max(2, int(w * 0.92 // nominal_w))
+        self.auto_rows = max(1, int((h - top - bottom - 24) // nominal_h))
+        self.cols = self.settings["columns"] or self.auto_cols
+        self.rows = self.settings["rows"] or self.auto_rows
         self.per = self.cols * self.rows
         grid_w, grid_h = int(w * 0.965), h - top - bottom
         self.cell_w, self.cell_h = grid_w // self.cols, grid_h // self.rows
         self.grid_size = (self.cols * self.cell_w, self.rows * self.cell_h)
+        self.icon = max(40, min(icon, int(self.cell_w / 1.75), self.cell_h - 64))
+        if self.css is None:
+            self.css = Gtk.CssProvider()
+            Gtk.StyleContext.add_provider_for_display(self.get_display(), self.css, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+        self.css.load_from_string(make_css(self.palette, self.icon))
+        return top, bottom
+
+    def build(self, w, h):
+        self.W, self.H = w, h
+        top, bottom = self.size_grid()
 
         self.pill = Gtk.Label(label="")
         self.pill.add_css_class("typed")
@@ -760,7 +1097,7 @@ class Launchpad(Gtk.ApplicationWindow):
         self.stack.set_halign(Gtk.Align.FILL)
         self.stack.set_valign(Gtk.Align.CENTER)
         self.strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        self.drop = DropLayer(self.palette["mPrimary"])       # under the icons, moving with the pages
+        self.drop = DropLayer(self.palette["mPrimary"], self.settings["selection"])       # under the icons, moving with the pages
         holder = Gtk.Overlay()
         holder.set_child(self.drop)
         holder.add_overlay(self.strip)
@@ -809,6 +1146,10 @@ class Launchpad(Gtk.ApplicationWindow):
 
         self.build_pages()
         self.select(0, animate=False)
+        # opening: the icons come from a little larger to their place (the compositor fades the layer and its blur in)
+        self.zoom.set(k=OPEN_ZOOM, alpha=0.0)
+        self.zoom_stop = animate(self, OPEN_S, lambda t: self.zoom.set(k=OPEN_ZOOM + (1 - OPEN_ZOOM) * ease_out(t),
+                                                                       alpha=min(1.0, t * 1.6)))
         if self.open_settings_at_start:
             GLib.idle_add(self.open_settings)
 
@@ -960,6 +1301,7 @@ class Launchpad(Gtk.ApplicationWindow):
     def keyboard_used(self):
         """The keyboard is in charge: hide the pointer and ignore hovering until the mouse really moves."""
         self.armed = False
+        self.feed_tilt(None, None)
         self.base_ptr = self.last_ptr
         self.set_cursor_from_name("none")
 
@@ -1080,6 +1422,7 @@ class Launchpad(Gtk.ApplicationWindow):
 
     def on_motion(self, ctrl, x, y):
         self.last_ptr = (x, y)
+        self.feed_tilt(x, y)
         if time.monotonic() - self.opened < STARTUP_S:
             self.base_ptr = (x, y)
             return
@@ -1089,6 +1432,19 @@ class Launchpad(Gtk.ApplicationWindow):
         if not self.armed and math.hypot(x - self.base_ptr[0], y - self.base_ptr[1]) > HOVER_PX:
             self.armed = True
             self.set_cursor(None)
+
+    def feed_tilt(self, x, y):
+        """The mouse over the chosen app: it tilts toward the pointer and a light follows it (like Apple TV)."""
+        layer = self.fdrop if self.folder is not None else getattr(self, "drop", None)
+        if layer is None:
+            return
+        if self.folder is not None:
+            self.drop.pointer(None)
+        if not self.armed or self.drag is not None or self.spanel is not None or self.closing or x is None:
+            layer.pointer(None)
+            return
+        ok, pt = self.compute_point(layer, Graphene.Point().init(x, y))
+        layer.pointer((pt.x, pt.y) if ok else None)
 
     def on_cell_hover(self, cell):
         if not self.armed or self.drag is not None:
@@ -1453,17 +1809,54 @@ class Launchpad(Gtk.ApplicationWindow):
         self.ftitle = title
         self.fpanel = panel
         self.fgrid_box = Gtk.Box()
-        self.fdrop = DropLayer(self.palette["mPrimary"])
+        self.fdrop = DropLayer(self.palette["mPrimary"], self.settings["selection"])
         holder = Gtk.Overlay()
         holder.set_child(self.fdrop)
         holder.add_overlay(self.fgrid_box)
         holder.set_measure_overlay(self.fgrid_box, True)
         panel.append(holder)
-        self.overlay.add_overlay(panel)
+        self.fmotion = Motion(panel)                # it grows out of the folder's icon
+        self.fmotion.set_halign(Gtk.Align.CENTER)
+        self.fmotion.set_valign(Gtk.Align.CENTER)
+        self.fmotion.set(alpha=0.0)
+        self.overlay.add_overlay(self.fmotion)
         self.scrim.add_css_class("on")
         self.fsel = -1
         self.fill_folder()
         self.set_focus(None)
+        source = next((c.tile for c in self.cells if c.entry is folder), None)
+        self.fanim_stop = animate(self.fmotion, FOLDER_IN_S, lambda t: self.folder_frame(source, t))
+
+    def folder_frame(self, source, t):
+        """One frame of a folder growing (t 0 -> 1) out of the icon `source` (a widget or a saved (x, y, side))."""
+        return self.place_motion(self.fmotion, source, ease_out(t), min(1.0, t * 2.2))
+
+    def icon_place(self, entry):
+        """(x, y, side) of an entry's icon in the window, or None."""
+        cell = next((c for c in self.cells if c.entry is entry), None)
+        if cell is None:
+            return None
+        ok, b = cell.tile.compute_bounds(self.overlay)
+        if not ok or b.get_width() < 2:
+            return None
+        return (b.get_x() + b.get_width() / 2, b.get_y() + b.get_height() / 2, b.get_width())
+
+    def place_motion(self, motion, source, e, alpha):
+        w, h = motion.get_width(), motion.get_height()
+        if w < 2 or source is None:
+            motion.set(alpha=alpha)
+            return
+        if isinstance(source, tuple):
+            sx, sy, side = source
+        else:
+            ok, b = source.compute_bounds(self.overlay)
+            if not ok or b.get_width() < 2:        # not laid out yet
+                motion.set(alpha=alpha)
+                return
+            sx, sy, side = b.get_x() + b.get_width() / 2, b.get_y() + b.get_height() / 2, b.get_width()
+        k0 = max(0.05, side / w)
+        dx0, dy0 = sx - self.overlay.get_width() / 2, sy - self.overlay.get_height() / 2
+        motion.set(k=k0 + (1 - k0) * e, dx=dx0 * (1 - e), dy=dy0 * (1 - e), alpha=alpha)
 
     def fill_folder(self, select_app=None):
         self.clear(self.fgrid_box)
@@ -1525,7 +1918,13 @@ class Launchpad(Gtk.ApplicationWindow):
             self.folder = None
             return
         self.commit_folder_name()
-        self.overlay.remove_overlay(self.fpanel)
+        folder, motion = self.folder, self.fmotion
+        # where its icon is: taken now, from the grid on screen (the rebuilt one has no places yet in its first frame,
+        # and the picture flew to the top left corner)
+        source = self.icon_place(folder) if rebuild else None
+        if self.fanim_stop:
+            self.fanim_stop()
+        self.fmotion = self.fanim_stop = None
         self.fpanel = None
         self.ftitle = None
         self.folder = None
@@ -1534,6 +1933,17 @@ class Launchpad(Gtk.ApplicationWindow):
         if rebuild and self.cells:
             self.build_pages()
         self.set_focus(None)
+        # the folder is closed at once; only its picture shrinks back into its icon, then goes
+        motion.set_can_target(False)
+        if source is None or self.closing:
+            self.overlay.remove_overlay(motion)
+            return
+        k0, a0 = motion.k, motion.alpha
+
+        def step(t):
+            e = ease_in_out(t)
+            self.place_motion(motion, source, 1 - e, a0 * min(1.0, (1 - t) * 1.8))
+        animate(motion, FOLDER_OUT_S, step, lambda: self.overlay.remove_overlay(motion))
 
     # -- settings ---------------------------------------------------------------------------------------------------------
 
@@ -1556,6 +1966,7 @@ class Launchpad(Gtk.ApplicationWindow):
         done.connect("clicked", lambda b: self.close_settings())
         head.append(done)
         panel.append(head)
+        panel.append(self.look_rows())
         hint = Gtk.Label(label="Switch an app or a folder off to hide it from Launchpad.", xalign=0)
         hint.add_css_class("meta")
         panel.append(hint)
@@ -1582,12 +1993,12 @@ class Launchpad(Gtk.ApplicationWindow):
             box.set_margin_bottom(4)
             box.set_margin_start(8)
             box.set_margin_end(8)
-            img = Gtk.Image.new_from_icon_name("folder-symbolic")
-            img.set_pixel_size(28)
-            img.set_margin_start(4)
-            img.set_margin_end(4)
-            box.append(img)
-            label = Gtk.Label(label=f"{folder.name}  (folder, {len(folder.apps)} apps)", xalign=0)
+            box.append(mini_folder(folder))
+            label = Gtk.Label(label=folder.name, xalign=0)
+            label.set_ellipsize(Pango.EllipsizeMode.END)
+            box.append(label)
+            label = Gtk.Label(label=f"folder · {len(folder.apps)} apps", xalign=0)
+            label.add_css_class("meta")
             label.set_hexpand(True)
             label.set_ellipsize(Pango.EllipsizeMode.END)
             box.append(label)
@@ -1638,6 +2049,86 @@ class Launchpad(Gtk.ApplicationWindow):
         self.overlay.add_overlay(panel)
         self.scrim.add_css_class("on")
         search.grab_focus()
+
+    def look_rows(self):
+        """Settings: how the chosen app looks, and the grid (columns x rows, or Auto: as many as fit)."""
+        card = Gtk.Grid(column_spacing=14, row_spacing=10)
+        card.add_css_class("card")
+        label = Gtk.Label(label="Selection", xalign=0)
+        card.attach(label, 0, 0, 1, 1)
+        seg = Gtk.Box()
+        seg.add_css_class("linked")
+        first = None
+        for key, name in SELECTIONS:
+            b = Gtk.ToggleButton(label=name)
+            b.add_css_class("seg")
+            b.set_focusable(False)
+            if first is None:
+                first = b
+            else:
+                b.set_group(first)
+            b.set_active(self.settings["selection"] == key)
+            b.connect("toggled", lambda b, key=key: b.get_active() and self.set_selection_style(key))
+            seg.append(b)
+        card.attach(seg, 1, 0, 3, 1)
+        card.attach(Gtk.Label(label="Grid", xalign=0), 0, 1, 1, 1)
+        grid_box = Gtk.Box(spacing=8)
+        self.spin_cols = Gtk.SpinButton.new_with_range(3, 16, 1)
+        self.spin_rows = Gtk.SpinButton.new_with_range(2, 10, 1)
+        self.spin_cols.set_value(self.cols)
+        self.spin_rows.set_value(self.rows)
+        self.spin_handlers = []
+        for spin, key in ((self.spin_cols, "columns"), (self.spin_rows, "rows")):
+            spin.set_numeric(True)
+            self.spin_handlers.append(spin.connect("value-changed", lambda sp, key=key: self.on_grid_spin(key, sp)))
+        grid_box.append(self.spin_cols)
+        times = Gtk.Label(label="×")
+        times.add_css_class("meta")
+        grid_box.append(times)
+        grid_box.append(self.spin_rows)
+        hint = Gtk.Label(label="columns × rows")
+        hint.add_css_class("meta")
+        grid_box.append(hint)
+        card.attach(grid_box, 1, 1, 2, 1)
+        auto = Gtk.Button(label="Auto")
+        auto.add_css_class("text")
+        auto.set_focusable(False)
+        auto.set_halign(Gtk.Align.END)
+        auto.set_hexpand(True)
+        auto.set_tooltip_text("As many as fit on the screen")
+        auto.connect("clicked", lambda b: self.grid_auto())
+        card.attach(auto, 3, 1, 1, 1)
+        return card
+
+    def set_selection_style(self, key):
+        self.settings["selection"] = key
+        save_settings(self.settings)
+        for layer in (getattr(self, "drop", None), self.fdrop if self.fpanel is not None else None):
+            if layer is not None:
+                layer.style = key
+                layer.queue_draw()
+
+    def on_grid_spin(self, key, spin):
+        self.settings[key] = int(spin.get_value())
+        if self.grid_timer:                       # holding + / -: build the pages once it stops
+            GLib.source_remove(self.grid_timer)
+        self.grid_timer = GLib.timeout_add(220, self.apply_grid)
+
+    def grid_auto(self):
+        self.settings["columns"] = self.settings["rows"] = None
+        self.apply_grid()
+        for spin, handler, value in ((self.spin_cols, self.spin_handlers[0], self.cols),
+                                     (self.spin_rows, self.spin_handlers[1], self.rows)):
+            spin.handler_block(handler)
+            spin.set_value(value)
+            spin.handler_unblock(handler)
+
+    def apply_grid(self):
+        self.grid_timer = 0
+        save_settings(self.settings)
+        self.size_grid()
+        self.build_pages()
+        return GLib.SOURCE_REMOVE
 
     def on_folder_toggled(self, folder, visible):
         self.layout.set_folder_hidden(folder, not visible)
@@ -1771,8 +2262,19 @@ class Launchpad(Gtk.ApplicationWindow):
         steps += [(160, None, lambda: (self.keyboard_used(), self.move(1, 0)))] * 4
         steps += [(160, None, lambda: (self.keyboard_used(), self.move(-1, 0)))] * 3
         steps.append((500, None, self.close_folder))
+        def hover_at(i):                             # a pointer circling over the chosen app
+            self.armed = True
+            ok, b = self.cells[self.sel].tile.compute_bounds(self)
+            if ok:
+                a = i / 30 * 2 * math.pi
+                self.feed_tilt(b.get_x() + b.get_width() * (0.5 + 0.4 * math.cos(a)),
+                               b.get_y() + b.get_height() * (0.5 + 0.4 * math.sin(a)))
+        steps.append((600, "hover", lambda: hover_at(0)))
+        steps += [(12, None, lambda i=i: hover_at(i)) for i in range(1, 120)]
+        steps.append((300, None, lambda: self.feed_tilt(None, None)))
         steps.append((700, "idle", None))
-        steps.append((1000, "done", lambda app=self.get_application(): (self.close_pad(), app.quit())))
+        steps.append((1000, "done", lambda app=self.get_application(): (self.close_pad(),
+                                                                          GLib.timeout_add(600, app.quit))))
 
         def run(i=0):
             delay, name, action = steps[i]
@@ -1828,13 +2330,34 @@ class Launchpad(Gtk.ApplicationWindow):
         if self.is_active():
             self.was_active = True
 
+    def do_unrealize(self):
+        if self.css is not None:                   # one style sheet per opening: do not leave them behind
+            Gtk.StyleContext.remove_provider_for_display(self.get_display(), self.css)
+            self.css = None
+        Gtk.ApplicationWindow.do_unrealize(self)
+
     def close_pad(self):
+        """Closing: the state is closed at once (keys and clicks do nothing more); the icons grow and fade, the blur
+        fades out with its surface (the compositor), then the window goes."""
         if not self.closing:
             self.closing = True
             if self.stats:
-                self.stats.phase(None)
+                self.stats.phase("close")
             self.commit_folder_name()
-            self.get_application().pad_closed(self)
+            self.set_can_target(False)
+            app = self.get_application()
+            if app.win is self:
+                app.drop_plate()
+            if self.zoom_stop:
+                self.zoom_stop()
+            k0, a0 = self.zoom.k, self.zoom.alpha
+
+            def done():
+                if self.stats:
+                    self.stats.phase(None)
+                app.pad_closed(self)
+            animate(self, CLOSE_S, lambda t: self.zoom.set(k=k0 + (CLOSE_ZOOM - k0) * ease_in_out(t),
+                                                           alpha=a0 * (1 - ease_in_out(t))), done)
         return GLib.SOURCE_REMOVE
 
 
@@ -1990,6 +2513,8 @@ class App(Gtk.Application):
 
     def toggle(self, settings=False, open_only=False):
         """Open Launchpad; if it is open already, bring it forward (or open its settings). It never closes it."""
+        if self.win is not None and self.win.closing:   # still fading out: open a new one
+            self.win = None
         if self.win is not None:
             if open_only:
                 self.win.open_settings()
@@ -2015,12 +2540,16 @@ class App(Gtk.Application):
             self.win.bench()
         return GLib.SOURCE_REMOVE
 
-    def pad_closed(self, win):
-        self.win = None
-        win.destroy()
+    def drop_plate(self):
         if self.plate is not None:
             self.plate.destroy()
             self.plate = None
+
+    def pad_closed(self, win):
+        if self.win is win:                    # (a new one may be opening while this one fades out)
+            self.win = None
+            self.drop_plate()
+        win.destroy()
 
     def menu_action(self, action):
         if action == "open":

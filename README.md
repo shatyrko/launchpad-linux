@@ -13,7 +13,7 @@ but it only needs a compositor with layer-shell.
 - **Touchscreen**: tap an app to open it; slide one finger sideways (starting anywhere, on an icon too) to turn the pages, like a phone's home screen; press and hold an icon to pick it up and rearrange. Two or more fingers (a four finger swipe) move the pages too and never open anything. `LP_DEBUG=1` prints what touches and swipes did.
 - **Rearrange like Launchpad**: press an icon and drag it (mouse, or a three finger drag; a long press picks it up too); drop on an icon's edge to put it there, on its
   middle to make a **folder** (rename it by clicking its name); hold at the screen edge to turn the page.
-- **Settings** (gear, or Ctrl+,): hide apps or whole folders from Launchpad, sort A to Z again.
+- **Settings** (gear, or Ctrl+,): hide apps or whole folders from Launchpad, sort A to Z again, the grid (columns × rows, or Auto: as many as fit) and how the chosen app looks (Glass, Soft, Rim or Glow). Saved in `~/.config/launchpad-linux/settings.json`.
 - **Background app with a tray icon**: starts at login, `launchpad-toggle` opens it in milliseconds.
 - **Theme**: colours from the active Noctalia palette, font from GTK; falls back to Catppuccin Mocha.
 
@@ -28,7 +28,8 @@ Bind `launchpad-toggle` to a key.
 ## Look: Glass
 
 A clear dark pane over the blurred desktop; the chosen app sits in a square of glass whose four edges bend the light,
-and it glides to the next app on a spring. Folders and the settings are glass panels that blur what lies behind them.
+and it glides to the next app on a spring. Under the mouse it tilts toward the pointer, with a light under it (like
+Apple TV). Opening, the icons zoom in from a little larger; a folder grows out of its icon. Folders and the settings are glass panels that blur what lies behind them.
 
 The blur is the compositor's: Launchpad puts a still surface under itself (namespace `launchpad-linux-blur`) that
 asks for blur through `ext-background-effect-v1`. It is drawn once, so the blur costs the app nothing per frame. By
