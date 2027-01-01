@@ -1,6 +1,6 @@
 # Launchpad Linux
 
-The macOS Launchpad for a Wayland desktop: a full-screen overlay over your blurred desktop with every app as a big
+The macOS Launchpad for a Wayland desktop: a full-screen glass overlay over your blurred desktop with every app as a big
 icon and its name, sorted A to Z, in pages. Built for [Umbriel](https://github.com/noctalia-dev/umbriel) and
 [Noctalia](https://github.com/noctalia-dev/noctalia) (wlr-layer-shell, live compositor blur, the shell's colours),
 but it only needs a compositor with layer-shell.
@@ -23,15 +23,25 @@ Needs `python-gobject`, `gtk4`, `gtk4-layer-shell` (Arch: `sudo pacman -S python
 
     ./install.sh        # command, icon, launcher entry, user service (starts now and at login)
 
-Bind `launchpad-toggle` to a key. For the blurred background add a layer rule to Umbriel's config:
+Bind `launchpad-toggle` to a key.
+
+## Look: Glass
+
+A clear dark pane over the blurred desktop; the chosen app sits in a square of glass whose four edges bend the light,
+and it glides to the next app on a spring. Folders and the settings are glass panels that blur what lies behind them.
+
+The blur is the compositor's: Launchpad puts a still surface under itself (namespace `launchpad-linux-blur`) that
+asks for blur through `ext-background-effect-v1`. It is drawn once, so the blur costs the app nothing per frame. By
+default Umbriel blurs the wallpaper (cached, like macOS Launchpad). To blur the live windows instead:
 
     [[layer_rule]]
-    match.namespace = "^launchpad-linux$"
-    blur = true
-    blur_ignore_alpha = 0.1
+    match.namespace = "^launchpad-linux-blur$"
     blur_optimized = false
 
-Without it the background is just a dark tint.
+That looks nice but costs the compositor: page slides and swipes may drop from 240 to 120 frames a second.
+
+`LP_FRAMES=1 launchpad-linux` prints the time between frames; `LP_BENCH=1 launchpad-linux` plays a fixed script
+(keys, pages, swipe, folder) next to the running copy and prints the numbers per part.
 
 ## Files
 

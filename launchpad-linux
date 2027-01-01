@@ -13,9 +13,10 @@ icon's middle to make a folder (or add to a folder); hold it at the screen edge 
 to open it, click its name to rename it, drag an icon out of it to take it out. Settings (the gear, or Ctrl+,)
 hides apps from Launchpad and sorts everything A to Z again. The layout is ~/.config/launchpad-linux/layout.json.
 
-It runs in the background with a (hidden) tray icon; starting it again toggles it. Colours come from the active
-Noctalia palette, the font from the GTK setting, the blur from the compositor (Umbriel layer rule for the
-namespace "launchpad-linux").
+It runs in the background with a (hidden) tray icon; starting it again toggles it. The look is Glass: the chosen app
+in a square of glass that glides on a spring, glass panels. The accent comes from the active Noctalia palette, the
+font from the GTK setting, the blur from the compositor (ext-background-effect-v1, see BlurPlate).
+LP_FRAMES=1 prints the time between frames; LP_BENCH=1 plays a fixed script and prints them per part.
 
     launchpad-linux               open it (starts the background program when it is not running)
     launchpad-linux --background  only start the background program with the tray icon (login)
@@ -58,7 +59,10 @@ import gi  # noqa: E402
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
-from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
+gi.require_version("Graphene", "1.0")
+gi.require_version("Gsk", "4.0")
+import cairo  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, Graphene, Gsk, Gtk, Pango  # noqa: E402
 
 try:
     gi.require_version("Gtk4LayerShell", "1.0")
@@ -87,6 +91,9 @@ CLICK_CONFIRM_MS = 160      # a click opens its app this much later, unless a sw
 MOVE_CANCEL_PX = 12.0       # pressing and moving this far picks the icon up at once (a mouse drag, a three finger drag)
 EDGE_PX = 70                # holding a dragged icon this close to the screen edge turns the page
 EDGE_MS = 650
+BENCH = bool(os.environ.get("LP_BENCH"))            # play a fixed script (open, keys, pages, swipe, folder) and quit
+FRAMES = bool(os.environ.get("LP_FRAMES")) or BENCH  # print the time between frames on stderr
+SOLO = bool(os.environ.get("LP_SOLO")) or BENCH      # a test copy next to the running background program (no tray)
 
 # Catppuccin Mocha (Noctalia's own default) when no palette file can be read
 FALLBACK = {
@@ -129,59 +136,360 @@ def rgba(hex_color: str, alpha: float) -> str:
 
 
 def make_css(p: dict, icon: int) -> str:
+    """Glass, dark (glass.md): a clear pane over the blurred desktop, light (white) on it instead of colours, shade
+    behind light text, panels like Glass dialogs, the accent only as a tint."""
+    text = "#f2f2f6"
     return f"""
-window.launchpad {{ background-color: {rgba(p['mSurface'], 0.52)}; }}
-.root {{ opacity: 0; transition: opacity 200ms ease-out; }}
-.root.in {{ opacity: 1; }}
-.pages {{ transition: opacity 160ms; }}
-.pages.dim {{ opacity: 0.28; }}
-.cell {{ border-radius: {int(icon * 0.24)}px; padding: 12px 6px 8px 6px; transition: background-color 90ms; }}
-.cell.selected {{ background-color: {rgba(p['mHover'], 0.62)}; box-shadow: inset 0 0 0 2px {rgba(p['mPrimary'], 0.55)}; }}
+window.launchpad {{ background: none; }}
+.scrim {{ background-color: rgba(8, 8, 12, 0); transition: background-color 160ms ease-out; }}
+.scrim.on {{ background-color: rgba(8, 8, 12, 0.62); }}
+.cell {{ padding: 12px 6px 8px 6px; }}
 .cell.ghosted {{ opacity: 0.25; }}
-.dragging .cell.selected {{ background: none; box-shadow: none; }}
-.cell.drop-in {{ background-color: {rgba(p['mPrimary'], 0.30)}; box-shadow: inset 0 0 0 2px {p['mPrimary']}; }}
-.cell.drop-before {{ box-shadow: inset 5px 0 0 0 {p['mPrimary']}; }}
-.cell.drop-after {{ box-shadow: inset -5px 0 0 0 {p['mPrimary']}; }}
-.cell .name {{ color: {p['mOnSurface']}; font-size: 15px; font-weight: 500; text-shadow: 0 1px 6px {rgba(p['mSurface'], 0.9)}; }}
-.folder-icon {{ background-color: {rgba(p['mSurfaceVariant'], 0.62)}; border-radius: {int(icon * 0.26)}px;
-  box-shadow: inset 0 0 0 1px {rgba(p['mOutline'], 0.55)}; padding: {int(icon * 0.07)}px; }}
+.cell.drop-in {{ background-color: {rgba(p['mPrimary'], 0.22)}; border-radius: {int(icon * 0.28)}px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55); }}
+.cell.drop-before {{ box-shadow: inset 4px 0 0 0 rgba(255, 255, 255, 0.85); }}
+.cell.drop-after {{ box-shadow: inset -4px 0 0 0 rgba(255, 255, 255, 0.85); }}
+.cell .name {{ color: {text}; font-size: 15px; font-weight: 500; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85); }}
+.folder-icon {{ background-color: rgba(255, 255, 255, 0.10); border-radius: {int(icon * 0.26)}px; padding: {int(icon * 0.07)}px;
+  box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.40), inset -1px -1px 0 rgba(255, 255, 255, 0.12); }}
 .ghost {{ opacity: 0.92; }}
-.typed {{ background-color: {rgba(p['mSurfaceVariant'], 0.86)}; color: {p['mOnSurface']}; border-radius: 999px;
-  padding: 9px 26px; font-size: 19px; box-shadow: inset 0 0 0 1px {rgba(p['mOutline'], 0.6)}; opacity: 0; transition: opacity 150ms; }}
+.typed {{ background-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.39), rgba(0, 0, 0, 0.22)); color: {text};
+  border-radius: 999px; padding: 9px 26px; font-size: 19px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.10);
+  opacity: 0; transition: opacity 150ms; }}
 .typed.show {{ opacity: 1; }}
 button.dot {{ min-width: 9px; min-height: 9px; padding: 0; border-radius: 99px; border: none; box-shadow: none; background: none;
-  background-color: {rgba(p['mOnSurfaceVariant'], 0.35)}; transition: background-color 150ms; }}
-button.dot.on {{ background-color: {p['mPrimary']}; }}
-button.gear {{ background: none; border: none; box-shadow: none; color: {rgba(p['mOnSurfaceVariant'], 0.8)}; padding: 10px;
+  background-color: rgba(255, 255, 255, 0.28); transition: background-color 150ms; }}
+button.dot.on {{ background-color: rgba(255, 255, 255, 0.92); }}
+button.gear {{ background: none; border: none; box-shadow: none; color: rgba(255, 255, 255, 0.78); padding: 10px;
   border-radius: 99px; }}
-button.gear:hover {{ background-color: {rgba(p['mHover'], 0.55)}; color: {p['mOnSurface']}; }}
-button.close {{ min-width: 56px; min-height: 56px; padding: 0; border-radius: 99px; border: none;
-  background-color: {rgba(p['mSurfaceVariant'], 0.72)}; color: {p['mOnSurface']};
-  box-shadow: inset 0 0 0 1px {rgba(p['mOutline'], 0.55)}; }}
+button.gear:hover {{ background-color: rgba(255, 255, 255, 0.15);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.46), inset 0 -1px 0 rgba(255, 255, 255, 0.14); color: {text}; }}
+button.close {{ min-width: 56px; min-height: 56px; padding: 0; border-radius: 99px; border: none; color: {text};
+  background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.10));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.46), inset 0 -1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14); }}
 button.close image {{ -gtk-icon-size: 26px; }}
-button.close:hover {{ background-color: {rgba(p['mHover'], 0.9)}; }}
-button.close:active {{ background-color: {rgba(p['mPrimary'], 0.35)}; }}
-.panel {{ background-color: {rgba(p['mSurface'], 0.88)}; color: {p['mOnSurface']}; border-radius: 34px; padding: 22px 26px;
-  box-shadow: 0 18px 60px {rgba(p['mSurface'], 0.7)}, inset 0 0 0 1px {rgba(p['mOutline'], 0.6)}; }}
-.panel-title {{ font-size: 21px; font-weight: 600; background: none; box-shadow: none; border: none; color: {p['mOnSurface']};
-  caret-color: {p['mPrimary']}; }}
-.panel .meta {{ color: {p['mOnSurfaceVariant']}; font-size: 13px; }}
+button.close:hover {{ background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0.18)); }}
+button.close:active {{ background-image: linear-gradient(to top, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.10)); }}
+.panel {{ background-image: linear-gradient(to bottom, rgba(30, 30, 40, 0.70), rgba(20, 20, 28, 0.76)); color: {text};
+  border-radius: 18px; padding: 22px 26px; backdrop-filter: blur(18px);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45), inset 1px 1px 0 rgba(255, 255, 255, 0.42),
+    inset -1px -1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.08); }}
+.panel-title {{ font-size: 21px; font-weight: 600; background: none; box-shadow: none; border: none; color: {text};
+  caret-color: {p['mPrimary']}; text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6); }}
+.panel .meta {{ color: #b0b0bb; font-size: 13px; }}
 .panel scrolledwindow, .panel list {{ background: none; }}
-.panel row {{ background: none; border-radius: 14px; }}
-.panel row:hover {{ background-color: {rgba(p['mHover'], 0.4)}; }}
-.panel entry, .panel searchentry {{ background-color: {rgba(p['mSurfaceVariant'], 0.8)}; color: {p['mOnSurface']};
-  border-radius: 14px; box-shadow: inset 0 0 0 1px {rgba(p['mOutline'], 0.5)}; }}
+.panel row {{ background: none; border-radius: 10px; }}
+.panel row:hover {{ background-color: rgba(0, 0, 0, 0.32); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.15); }}
+.panel entry, .panel searchentry {{ background-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.39), rgba(0, 0, 0, 0.22));
+  color: {text}; border-radius: 9px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18); }}
+.panel searchentry:focus-within {{ box-shadow: inset 0 0 0 1px {rgba(p['mPrimary'], 0.85)}; }}
 .panel entry.panel-title, .panel entry.panel-title:focus, .panel entry.panel-title:focus-within {{
   background: none; box-shadow: none; border: none; outline: none; outline-width: 0; outline-color: transparent; }}
 .panel entry.panel-title text, .panel entry.panel-title text:focus {{ background: none; box-shadow: none; outline: none; outline-width: 0; }}
-.panel button.text {{ background-color: {rgba(p['mSurfaceVariant'], 0.9)}; color: {p['mOnSurface']}; border-radius: 14px;
-  border: none; box-shadow: inset 0 0 0 1px {rgba(p['mOutline'], 0.5)}; padding: 8px 16px; }}
-.panel button.text:hover {{ background-color: {rgba(p['mHover'], 0.9)}; }}
-.panel switch {{ background-color: {rgba(p['mOutline'], 0.55)}; border-radius: 99px; }}
-.panel switch:checked {{ background-color: {p['mPrimary']}; }}
-.panel switch slider {{ background-color: {p['mOnSurface']}; border-radius: 99px; }}
-.panel switch:checked slider {{ background-color: {p['mOnPrimary']}; }}
+.panel button.text {{ background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.10));
+  color: {text}; border-radius: 999px; border: none; padding: 8px 18px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.46), inset 0 -1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14); }}
+.panel button.text:hover {{ background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0.18)); }}
+.panel button.text:active {{ background-image: linear-gradient(to top, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.10)); }}
+.panel switch {{ background-color: #4d4d57; border-radius: 99px; border: none; }}
+.panel switch:checked {{ background-color: #2fb457; }}
+.panel switch slider {{ background: #ffffff; border-radius: 99px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }}
 """
+
+
+# -- Glass (ui-ux-skills three-pane-ui, references/glass.md) ------------------------------------------------------------
+# The desktop blur is the compositor's: the window only names the region (CSS backdrop-filter on the root, so GTK sends
+# ext-background-effect-v1 set_blur_region; see BlurPlate). The chosen app sits in a square of glass whose four edges
+# bend the light: a finished picture, made once per size with Cairo and then only copied. Per frame only what moves is
+# drawn: the drop.
+
+DROP_K, DROP_C = 700.0, 40.0          # the drop's spring: stiffness, damping (mass 1)
+DROP_STRETCH_PX = 10.0                # longer by up to this while it moves fast
+GLASS_RIM = [(0.0, 0.75), (0.33, 0.22), (0.66, 0.12), (1.0, 0.50)]   # a line of light from the top left
+_TEXTURES = {}
+
+
+def rounded_path(cr, x, y, w, h, r):
+    r = max(0.0, min(r, w / 2, h / 2))
+    cr.new_sub_path()
+    cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+    cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+    cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+    cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+    cr.close_path()
+
+
+def texture_from_surface(surface):
+    surface.flush()
+    return Gdk.MemoryTexture.new(surface.get_width(), surface.get_height(), Gdk.MemoryFormat.B8G8R8A8_PREMULTIPLIED,
+                                 GLib.Bytes.new(bytes(surface.get_data())), surface.get_stride())
+
+
+def tile_margin(side):
+    return math.ceil(side * 0.16)      # room around the square for its shadow
+
+
+def make_glass_tile(side, scale):
+    """A square of clear glass: a faint body, a curved rim on all four sides where the light is bent (bright bands
+    that fade inward, a dark ring where the light leaves, a little colour split), a highlight in the top left and one
+    in the bottom right where the light comes out again, a thin rim of light and a soft shadow outside only."""
+    m = tile_margin(side)
+    full = side + 2 * m
+    px = max(1, math.ceil(full * scale))
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, px, px)
+    cr = cairo.Context(surface)
+    cr.scale(px / full, px / full)
+    cr.translate(m, m)
+    r = side * 0.235
+    e = side * 0.075                   # width of the curved rim
+    # the shadow, only outside of the glass (seen through it, it would make the glass grey)
+    cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+    for k in range(10):
+        g = 1.0 + k * side * 0.011
+        cr.new_path()
+        rounded_path(cr, -g, -g + side * 0.035, side + 2 * g, side + 2 * g, r + g)
+        rounded_path(cr, 0, 0, side, side, r)
+        cr.set_source_rgba(0, 0, 0, 0.028 * (1 - k / 10) ** 1.4)
+        cr.fill()
+    cr.set_fill_rule(cairo.FILL_RULE_WINDING)
+    cr.save()
+    rounded_path(cr, 0, 0, side, side, r)
+    cr.clip()
+    body = cairo.LinearGradient(0, 0, 0, side)
+    body.add_color_stop_rgba(0, 1, 1, 1, 0.11)
+    body.add_color_stop_rgba(1, 1, 1, 1, 0.04)
+    cr.set_source(body)
+    cr.paint()
+    # the bent light along the four edges: bright at the edge, fading inward; lit most from the top left, and again
+    # from the bottom right, where light that went through comes out
+    n = max(8, int(e * 2.5))
+    for i in range(n):
+        t = i / n
+        a = 0.24 * (1 - t) ** 2.4
+        grad = cairo.LinearGradient(0, 0, side, side)
+        grad.add_color_stop_rgba(0.0, 1, 1, 1, a)
+        grad.add_color_stop_rgba(0.5, 1, 1, 1, a * 0.38)
+        grad.add_color_stop_rgba(1.0, 1, 1, 1, a * 0.72)
+        inset = 0.5 + t * e
+        rounded_path(cr, inset, inset, side - 2 * inset, side - 2 * inset, max(1.0, r - inset))
+        cr.set_source(grad)
+        cr.set_line_width(e / n + 0.7)
+        cr.stroke()
+    # where the curve ends the light is bent away: a soft darker ring
+    for i, a in enumerate((0.03, 0.05, 0.03)):
+        inset = e + 0.4 + i * 0.9
+        rounded_path(cr, inset, inset, side - 2 * inset, side - 2 * inset, max(1.0, r - inset))
+        cr.set_source_rgba(0, 0, 0, a)
+        cr.set_line_width(1.0)
+        cr.stroke()
+    # the colours split a little at the edge, like real glass (blue on the lit side, warm on the other)
+    split = cairo.LinearGradient(0, 0, side, side)
+    split.add_color_stop_rgba(0.0, 0.55, 0.80, 1.0, 0.20)
+    split.add_color_stop_rgba(0.45, 0.55, 0.80, 1.0, 0.0)
+    split.add_color_stop_rgba(0.55, 1.0, 0.62, 0.45, 0.0)
+    split.add_color_stop_rgba(1.0, 1.0, 0.62, 0.45, 0.16)
+    inset = 2.2
+    rounded_path(cr, inset, inset, side - 2 * inset, side - 2 * inset, r - inset)
+    cr.set_source(split)
+    cr.set_line_width(1.3)
+    cr.stroke()
+    # highlights: a broad one in the top left, a small one in the bottom right
+    for cx, cy, rad, a in ((side * 0.16, side * 0.10, side * 0.55, 0.14), (side * 0.90, side * 0.94, side * 0.30, 0.07)):
+        hl = cairo.RadialGradient(cx, cy, 0, cx, cy, rad)
+        hl.add_color_stop_rgba(0, 1, 1, 1, a)
+        hl.add_color_stop_rgba(1, 1, 1, 1, 0)
+        cr.set_source(hl)
+        cr.paint()
+    cr.restore()
+    # the rim: a thin line of light from the top left, and fainter lines inside
+    for inset, k in ((0.5, 0.85), (1.5, 0.22)):
+        grad = cairo.LinearGradient(0, 0, side, side)
+        for off, al in GLASS_RIM:
+            grad.add_color_stop_rgba(off, 1, 1, 1, al * k)
+        rounded_path(cr, inset, inset, side - 2 * inset, side - 2 * inset, max(1.0, r - inset))
+        cr.set_source(grad)
+        cr.set_line_width(1.0)
+        cr.stroke()
+    return texture_from_surface(surface)
+
+
+def glass_tile(side, scale):
+    key = ("tile", side, round(scale, 3))
+    if key not in _TEXTURES:
+        t = time.perf_counter()
+        _TEXTURES[key] = make_glass_tile(side, scale)
+        if FRAMES:
+            print(f"glass tile {side}px x{scale:.2f} made in {(time.perf_counter() - t) * 1000:.1f} ms", file=sys.stderr)
+    return _TEXTURES[key]
+
+
+def screen_scale(widget):
+    native = widget.get_native() if widget is not None else None
+    surface = native.get_surface() if native is not None else None
+    return surface.get_scale() if surface is not None else 1.0
+
+
+def _rect(x, y, w, h):
+    return Graphene.Rect().init(x, y, w, h)
+
+
+def _rgba(hex_color, alpha):
+    c = Gdk.RGBA()
+    c.parse(hex_color)
+    c.alpha = alpha
+    return c
+
+
+class DropLayer(Gtk.Widget):
+    """The drop: the chosen app's glass, tinted with the accent and lit from the top left, gliding to the next app on a
+    spring (stiffness 700, damping 40), a little longer while it moves fast. It lies under the icons, in the same
+    coordinates as them, so it moves with the pages. Only it is drawn while it moves."""
+
+    def __init__(self, accent):
+        super().__init__()
+        self.accent = accent
+        self.set_can_target(False)
+        self.target = None            # the widget to sit on
+        self.pos = None               # [x, y, w, h]
+        self.vel = [0.0, 0.0]
+        self.last = None
+        self.tick_id = 0
+        self.snap = True
+
+    def follow(self, widget, snap=False):
+        self.target = widget
+        self.snap = self.snap or snap
+        if not self.tick_id:
+            self.last = None
+            self.tick_id = self.add_tick_callback(self.tick)
+
+    def goal(self):
+        if self.target is None or self.target.get_parent() is None:
+            return None
+        ok, b = self.target.compute_bounds(self)
+        if not ok or b.get_width() < 2:
+            return None
+        pad = max(b.get_width(), b.get_height()) * 0.10
+        return [b.get_x() - pad, b.get_y() - pad, b.get_width() + 2 * pad, b.get_height() + 2 * pad]
+
+    def tick(self, widget, clock):
+        goal = self.goal()
+        if goal is None:
+            return GLib.SOURCE_CONTINUE if self.target is not None else self.stop()
+        now = clock.get_frame_time() / 1e6
+        dt = 0.004 if self.last is None else min(0.05, max(0.0, now - self.last))
+        self.last = now
+        if self.pos is None or self.snap:
+            self.pos, self.vel, self.snap = list(goal), [0.0, 0.0], False
+            self.queue_draw()
+            return self.stop()
+        self.pos[2:] = goal[2:]
+        t_left = dt
+        while t_left > 1e-6:                  # small steps keep the spring stable at any frame rate
+            h = min(t_left, 1 / 480)
+            for k in (0, 1):
+                self.vel[k] += (-DROP_K * (self.pos[k] - goal[k]) - DROP_C * self.vel[k]) * h
+                self.pos[k] += self.vel[k] * h
+            t_left -= h
+        self.queue_draw()
+        if math.hypot(self.pos[0] - goal[0], self.pos[1] - goal[1]) < 0.3 and math.hypot(*self.vel) < 8:
+            self.pos, self.vel = list(goal), [0.0, 0.0]
+            return self.stop()
+        return GLib.SOURCE_CONTINUE
+
+    def stop(self):
+        self.tick_id = 0
+        return GLib.SOURCE_REMOVE
+
+    def hide_drop(self):
+        self.target = None
+        self.pos = None
+        self.queue_draw()
+
+    def do_snapshot(self, snapshot):
+        if self.pos is None or self.target is None:
+            return
+        x, y, w, h = self.pos
+        vx, vy = self.vel
+        speed = math.hypot(vx, vy)
+        if speed > 1:                         # longer along the way it moves
+            grow = min(DROP_STRETCH_PX, speed / 300.0)
+            gx, gy = grow * abs(vx) / speed, grow * abs(vy) / speed
+            x, y, w, h = x - gx / 2, y - gy / 2, w + gx, h + gy
+        side = round(self.pos[2])              # the glass square: one finished picture per size, copied
+        m = tile_margin(side) * w / side
+        snapshot.append_texture(glass_tile(side, screen_scale(self)), _rect(x - m, y - m, w + 2 * m, h + 2 * m))
+        shape = Gsk.RoundedRect()
+        shape.init_from_rect(_rect(x, y, w, h), min(w, h) * 0.235)
+        snapshot.push_rounded_clip(shape)          # a faint tint of the accent in the glass
+        snapshot.append_linear_gradient(_rect(x, y, w, h), Graphene.Point().init(x, y), Graphene.Point().init(x, y + h),
+                                        [_stop(0.0, _rgba(self.accent, 0.16)), _stop(1.0, _rgba(self.accent, 0.07))])
+        snapshot.pop()
+
+
+def _stop(offset, rgba):
+    s = Gsk.ColorStop()
+    s.offset = offset
+    s.color = rgba
+    return s
+
+
+class FrameStats:
+    """LP_FRAMES=1: the time between two pictures really rendered, per phase (open, keys, pages, ...): median, p95,
+    worst, how many took longer than one refresh at 240 Hz; and the time of the app's own work per frame
+    (layout, snapshot and handing the frame to the GPU)."""
+
+    def __init__(self, win):
+        self.win = win
+        self.name = None
+        self.gaps, self.costs = [], []
+        self.last = None
+        self.t_paint = None
+        win.connect("realize", self.on_realize)
+
+    def on_realize(self, win):
+        clock = win.get_surface().get_frame_clock()
+        clock.connect("before-paint", lambda c: setattr(self, "t_paint", time.perf_counter()))
+        clock.connect("after-paint", self.on_after_paint)
+        self.pending = []
+
+    def on_after_paint(self, clock):
+        """A frame that was really shown has a presentation time (from the compositor); one that drew nothing has none."""
+        cost = (time.perf_counter() - self.t_paint) * 1000 if self.t_paint is not None else None
+        self.pending.append((clock.get_frame_counter(), cost))
+        keep = []
+        for counter, c in self.pending:
+            t = clock.get_timings(counter)
+            if t is None:
+                continue
+            if not t.get_complete():
+                keep.append((counter, c))
+                continue
+            shown = t.get_presentation_time()
+            if os.environ.get("LP_FRAMES_DEBUG"):
+                print("frame", counter, self.name, shown, c, file=sys.stderr, flush=True)
+            if shown:
+                if self.last is not None and shown - self.last < 100000:     # pauses between movements are not frames
+                    self.gaps.append((shown - self.last) / 1000)
+                self.last = shown
+                if c is not None:
+                    self.costs.append(c)
+        self.pending = keep[-64:]
+
+    def phase(self, name):
+        self.report()
+        self.name, self.gaps, self.costs, self.last = name, [], [], None
+
+    def report(self):
+        if self.name is None:
+            return
+        g, c = sorted(self.gaps) or [0.0], sorted(self.costs) or [0.0]
+        print(f"frames {self.name:7s} n={len(g):4d}  gap median {g[len(g) // 2]:5.2f}  p95 {g[int(len(g) * 0.95)]:5.2f}  "
+              f"worst {g[-1]:6.2f} ms  over 4.6 ms: {sum(x > 4.6 for x in g):3d}  "
+              f"app work median {c[len(c) // 2]:.2f}  p95 {c[int(len(c) * 0.95)]:.2f} ms", file=sys.stderr, flush=True)
 
 
 class AppItem:
@@ -211,7 +519,7 @@ def icon_for(app: AppItem) -> Gio.Icon:
 
 
 def make_icon(entry, icon: int) -> Gtk.Widget:
-    """The picture of an app, or of a folder (a rounded square with up to nine small icons)."""
+    """The picture of an app, or of a folder (a rounded square of light glass with up to nine small icons)."""
     if entry.kind == "folder":
         box = Gtk.Box()
         box.add_css_class("folder-icon")
@@ -251,6 +559,7 @@ class Cell(Gtk.Box):
         slot = Gtk.Box()                           # the same height for apps and folders: the names share one baseline
         slot.set_size_request(-1, int(icon * 1.08))
         picture = make_icon(entry, icon)
+        self.tile = picture                        # the drop sits around this
         picture.set_hexpand(True)
         picture.set_halign(Gtk.Align.CENTER)
         picture.set_valign(Gtk.Align.CENTER)
@@ -288,6 +597,35 @@ DEBUG = bool(os.environ.get("LP_DEBUG"))     # LP_DEBUG=1: say on stderr what to
 def debug(*args):
     if DEBUG:
         print("launchpad-linux:", *args, file=sys.stderr, flush=True)
+
+
+PLATE_CSS = "window.launchpad-blur { background: none; } " \
+            ".blur-plate { background-color: rgba(12, 12, 18, 0.50); backdrop-filter: blur(24px); }"
+
+
+class BlurPlate(Gtk.Window):
+    """The clear pane under Launchpad, on a surface of its own that is drawn once and then never again: a box with CSS
+    backdrop-filter, so GTK names its region to the compositor (ext-background-effect-v1), which blurs the desktop.
+    GTK 4.24 gives every surface a background-effect object and never sends a region on its own, and Umbriel then
+    ignores its layer_rule blur. On the Launchpad window itself the same box cost ~11 ms per frame: GTK redoes its own
+    blur pass of the whole window in every frame. Here nothing ever moves, so that pass runs once."""
+
+    def __init__(self, app):
+        super().__init__(application=app)
+        self.add_css_class("launchpad-blur")
+        if LayerShell is not None and LayerShell.is_supported():
+            LayerShell.init_for_window(self)
+            LayerShell.set_namespace(self, NAMESPACE + "-blur")
+            LayerShell.set_layer(self, LayerShell.Layer.OVERLAY)
+            for edge in (LayerShell.Edge.TOP, LayerShell.Edge.BOTTOM, LayerShell.Edge.LEFT, LayerShell.Edge.RIGHT):
+                LayerShell.set_anchor(self, edge, True)
+            LayerShell.set_exclusive_zone(self, -1)
+            LayerShell.set_keyboard_mode(self, LayerShell.KeyboardMode.NONE)
+        plate = Gtk.Box(hexpand=True, vexpand=True)
+        plate.add_css_class("blur-plate")
+        self.set_child(plate)
+        self.set_can_target(False)
+        self.connect("realize", lambda w: w.get_surface().set_input_region(cairo.Region()))   # clicks go through
 
 
 class Launchpad(Gtk.ApplicationWindow):
@@ -373,6 +711,9 @@ class Launchpad(Gtk.ApplicationWindow):
         self.add_controller(legacy)
         self.connect("notify::is-active", self.on_active)
         self.add_tick_callback(self.wait_for_size)
+        self.stats = FrameStats(self) if FRAMES else None
+        if self.stats:
+            self.stats.phase("open")
 
     # -- building the pages, once the compositor has given us the screen size ----------------------------------
 
@@ -419,7 +760,12 @@ class Launchpad(Gtk.ApplicationWindow):
         self.stack.set_halign(Gtk.Align.FILL)
         self.stack.set_valign(Gtk.Align.CENTER)
         self.strip = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        self.stack.set_child(self.strip)
+        self.drop = DropLayer(self.palette["mPrimary"])       # under the icons, moving with the pages
+        holder = Gtk.Overlay()
+        holder.set_child(self.drop)
+        holder.add_overlay(self.strip)
+        holder.set_measure_overlay(self.strip, True)
+        self.stack.set_child(holder)
         self.stack.set_size_request(w, self.grid_size[1])
         self.root.append(self.stack)
 
@@ -429,6 +775,11 @@ class Launchpad(Gtk.ApplicationWindow):
         self.dots_box.set_size_request(-1, bottom)
         self.root.append(self.dots_box)
 
+        # behind a folder or the settings: a dark scrim (a colour, cheap) instead of fading the pages (an opacity layer)
+        self.scrim = Gtk.Box()
+        self.scrim.add_css_class("scrim")
+        self.scrim.set_can_target(False)
+        self.overlay.add_overlay(self.scrim)
         # on top of everything: the dragged icon, and the settings gear
         self.ghost_layer = Gtk.Fixed()
         self.ghost_layer.set_can_target(False)
@@ -458,7 +809,6 @@ class Launchpad(Gtk.ApplicationWindow):
 
         self.build_pages()
         self.select(0, animate=False)
-        GLib.idle_add(lambda: self.root.add_css_class("in"))
         if self.open_settings_at_start:
             GLib.idle_add(self.open_settings)
 
@@ -541,6 +891,8 @@ class Launchpad(Gtk.ApplicationWindow):
         self.sel = index
         self.cells[index].add_css_class("selected")
         page = index // self.per
+        if self.drag is None:     # to another page it does not glide: it is just there
+            self.drop.follow(self.cells[index].tile, snap=not animate or page != self.page)
         if page != self.page:
             animated = animate and self.page >= 0
             self.page = page
@@ -552,27 +904,34 @@ class Launchpad(Gtk.ApplicationWindow):
     def show_page(self, page, animated=True):
         """Slide (or jump) the pager to a page."""
         adj = self.stack.get_hadjustment()
-        if self.slide_id:
-            GLib.source_remove(self.slide_id)
-            self.slide_id = 0
+        self.stop_slide()
         target = page * self.W
         if not animated or adj.get_upper() < target + self.W - 1:
             adj.set_value(target)
             if not animated:
                 GLib.idle_add(lambda: adj.set_value(self.page * self.W) and False)     # once the pages have a size
             return
-        start, t0 = adj.get_value(), time.monotonic()
+        start, t0 = adj.get_value(), None
         duration = 0.2 + 0.25 * min(1.0, abs(target - start) / self.W)     # a longer way takes a little longer
 
-        def step():
-            t = min(1.0, (time.monotonic() - t0) / duration)
+        def step(widget, clock):                  # on the frame clock: one step per picture shown
+            nonlocal t0
+            now = clock.get_frame_time() / 1e6
+            if t0 is None:
+                t0 = now
+            t = min(1.0, (now - t0) / duration)
             eased = 1 - (1 - t) ** 3
             adj.set_value(start + (target - start) * eased)
             if t >= 1.0:
                 self.slide_id = 0
                 return GLib.SOURCE_REMOVE
             return GLib.SOURCE_CONTINUE
-        self.slide_id = GLib.timeout_add(8, step)
+        self.slide_id = self.stack.add_tick_callback(step)
+
+    def stop_slide(self):
+        if self.slide_id:
+            self.stack.remove_tick_callback(self.slide_id)
+            self.slide_id = 0
 
     def go_page(self, page):
         if self.folder is not None or self.spanel is not None:
@@ -967,6 +1326,7 @@ class Launchpad(Gtk.ApplicationWindow):
         self.ghost_layer.put(ghost, pending["x"] - size / 2, pending["y"] - size / 2)
         cell.add_css_class("ghosted")
         self.root.add_css_class("dragging")
+        (self.fdrop if self.folder is not None else self.drop).hide_drop()
         self.drag = {"entry": cell.entry, "cell": cell, "folder": self.folder, "ghost": ghost, "size": size, "target": None}
         self.armed = True                          # the mouse is in charge now
         self.set_cursor(None)
@@ -1033,6 +1393,10 @@ class Launchpad(Gtk.ApplicationWindow):
         d["cell"].remove_css_class("ghosted")
         self.root.remove_css_class("dragging")
         self.apply_drop(d, target)
+        if self.folder is not None and self.fcells and 0 <= self.fsel < len(self.fcells):
+            self.fdrop.follow(self.fcells[self.fsel].tile, snap=True)
+        elif self.folder is None and self.cells and 0 <= self.sel < len(self.cells):
+            self.drop.follow(self.cells[self.sel].tile, snap=True)
 
     def apply_drop(self, d, target):
         lay = self.layout
@@ -1089,9 +1453,14 @@ class Launchpad(Gtk.ApplicationWindow):
         self.ftitle = title
         self.fpanel = panel
         self.fgrid_box = Gtk.Box()
-        panel.append(self.fgrid_box)
+        self.fdrop = DropLayer(self.palette["mPrimary"])
+        holder = Gtk.Overlay()
+        holder.set_child(self.fdrop)
+        holder.add_overlay(self.fgrid_box)
+        holder.set_measure_overlay(self.fgrid_box, True)
+        panel.append(holder)
         self.overlay.add_overlay(panel)
-        self.stack.add_css_class("dim")
+        self.scrim.add_css_class("on")
         self.fsel = -1
         self.fill_folder()
         self.set_focus(None)
@@ -1130,8 +1499,11 @@ class Launchpad(Gtk.ApplicationWindow):
         index = max(0, min(len(self.fcells) - 1, index))
         if 0 <= self.fsel < len(self.fcells):
             self.fcells[self.fsel].remove_css_class("selected")
+        first = self.fsel < 0
         self.fsel = index
         self.fcells[index].add_css_class("selected")
+        if self.drag is None:
+            self.fdrop.follow(self.fcells[index].tile, snap=first)
 
     def move_in_folder(self, dx, dy):
         n = len(self.fcells)
@@ -1158,7 +1530,7 @@ class Launchpad(Gtk.ApplicationWindow):
         self.ftitle = None
         self.folder = None
         self.fcells = []
-        self.stack.remove_css_class("dim")
+        self.scrim.remove_css_class("on")
         if rebuild and self.cells:
             self.build_pages()
         self.set_focus(None)
@@ -1264,7 +1636,7 @@ class Launchpad(Gtk.ApplicationWindow):
         panel.append(foot)
         self.spanel = panel
         self.overlay.add_overlay(panel)
-        self.stack.add_css_class("dim")
+        self.scrim.add_css_class("on")
         search.grab_focus()
 
     def on_folder_toggled(self, folder, visible):
@@ -1291,7 +1663,7 @@ class Launchpad(Gtk.ApplicationWindow):
             return
         self.overlay.remove_overlay(self.spanel)
         self.spanel = None
-        self.stack.remove_css_class("dim")
+        self.scrim.remove_css_class("on")
         self.set_focus(None)
 
     # -- scrolling -------------------------------------------------------------------------------------------------------
@@ -1313,9 +1685,7 @@ class Launchpad(Gtk.ApplicationWindow):
         # a touchpad: the pages follow the fingers, then settle on the nearest page
         adj = self.stack.get_hadjustment()
         if self.swipe is None:
-            if self.slide_id:
-                GLib.source_remove(self.slide_id)
-                self.slide_id = 0
+            self.stop_slide()
             self.swipe = {"page": self.page, "timer": 0, "moves": []}
         elif self.swipe["timer"]:
             GLib.source_remove(self.swipe["timer"])
@@ -1328,9 +1698,7 @@ class Launchpad(Gtk.ApplicationWindow):
 
     def start_swipe(self):
         """Begin following the fingers / the pointer: the pages stop gliding and move with them."""
-        if self.slide_id:
-            GLib.source_remove(self.slide_id)
-            self.slide_id = 0
+        self.stop_slide()
         if self.swipe is None:
             self.swipe = {"page": self.page, "timer": 0, "moves": []}
         elif self.swipe["timer"]:
@@ -1384,6 +1752,42 @@ class Launchpad(Gtk.ApplicationWindow):
             return GLib.SOURCE_REMOVE
         GLib.timeout_add(900, after_drag)
 
+    def bench(self):
+        """LP_BENCH=1: the same movements every time, each phase measured by FrameStats, then quit."""
+        steps = []                                   # (delay ms, phase name or None, action)
+        steps.append((700, "keys", None))
+        for dx, dy, n in ((1, 0, 5), (0, 1, 2), (-1, 0, 5), (0, -1, 2), (1, 0, 3)):
+            steps += [(140, None, lambda dx=dx, dy=dy: (self.keyboard_used(), self.move(dx, dy)))] * n
+        steps.append((600, "pages", None))
+        for d in (1, 1, -1, -1):
+            steps.append((650, None, lambda d=d: self.go_page(self.page + d)))
+        steps.append((700, "swipe", None))
+        for _ in range(2):
+            steps.append((50, None, self.start_swipe))
+            steps += [(6, None, lambda: self.move_pages(45))] * 30
+            steps.append((700, None, self.swipe_end))
+        folder = lambda: next((e for e in self.entries if e.kind == "folder"), None)     # once the pages are built
+        steps.append((700, "folder", lambda: folder() and self.open_folder(folder())))
+        steps += [(160, None, lambda: (self.keyboard_used(), self.move(1, 0)))] * 4
+        steps += [(160, None, lambda: (self.keyboard_used(), self.move(-1, 0)))] * 3
+        steps.append((500, None, self.close_folder))
+        steps.append((700, "idle", None))
+        steps.append((1000, "done", lambda app=self.get_application(): (self.close_pad(), app.quit())))
+
+        def run(i=0):
+            delay, name, action = steps[i]
+
+            def fire():
+                if name:
+                    self.stats.phase(name)
+                if action:
+                    action()
+                if i + 1 < len(steps):
+                    run(i + 1)
+                return GLib.SOURCE_REMOVE
+            GLib.timeout_add(delay, fire)
+        run()
+
     def begin_pan(self, x):
         self.start_swipe()
         self.pan = {"x": x}
@@ -1427,6 +1831,8 @@ class Launchpad(Gtk.ApplicationWindow):
     def close_pad(self):
         if not self.closing:
             self.closing = True
+            if self.stats:
+                self.stats.phase(None)
             self.commit_folder_name()
             self.get_application().pad_closed(self)
         return GLib.SOURCE_REMOVE
@@ -1550,8 +1956,13 @@ class Tray:
 
 class App(Gtk.Application):
     def __init__(self):
-        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE)
+        flags = Gio.ApplicationFlags.HANDLES_COMMAND_LINE
+        if SOLO:
+            flags |= Gio.ApplicationFlags.NON_UNIQUE
+        super().__init__(application_id=APP_ID, flags=flags)
         self.win = None
+        self.plate = None
+        self.plate_css = None
         self.tray = None
         self.layout = None
 
@@ -1559,7 +1970,7 @@ class App(Gtk.Application):
         Gtk.Application.do_startup(self)
         self.hold()                                  # stays running with the window closed: the tray icon is the app
         try:
-            self.tray = Tray(self)
+            self.tray = None if SOLO else Tray(self)
         except GLib.Error as err:
             print(f"launchpad-linux: no tray icon: {err.message}", file=sys.stderr)
 
@@ -1588,16 +1999,28 @@ class App(Gtk.Application):
         apps = load_apps()
         self.layout = Layout()
         self.layout.load(apps)
+        if self.plate_css is None:
+            self.plate_css = Gtk.CssProvider()
+            self.plate_css.load_from_string(PLATE_CSS)
+            Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), self.plate_css,
+                                                      Gtk.STYLE_PROVIDER_PRIORITY_USER)
+        self.plate = BlurPlate(self)
+        self.plate.present()                         # first, so it lies under the Launchpad window
         self.win = Launchpad(self, apps, load_palette(), self.layout, settings=settings)
         self.win.present()
         debug("opened")
         if os.environ.get("LP_SELFTEST"):
             GLib.timeout_add(1500, self.win.selftest)
+        if BENCH:
+            self.win.bench()
         return GLib.SOURCE_REMOVE
 
     def pad_closed(self, win):
         self.win = None
         win.destroy()
+        if self.plate is not None:
+            self.plate.destroy()
+            self.plate = None
 
     def menu_action(self, action):
         if action == "open":
