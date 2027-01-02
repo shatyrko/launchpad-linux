@@ -6,7 +6,8 @@ pages. Keyboard first: arrows move, Enter opens, Esc closes (so does the X top r
 app (like an app switcher), Page Up / Page Down change the page. The mouse works too: click an app (clicks that come with a
 touchpad swipe open nothing), scroll or swipe for the next page (two fingers, or three / four fingers, or drag the empty background sideways). On a touchscreen: tap to open, slide one finger or swipe four fingers sideways to
 turn the pages, hold an icon to pick it up. The pointer disappears the moment the keyboard is used,
-and hovering selects only after the mouse really moves, so a resting pointer never highlights an icon.
+and hovering selects only after the mouse really moves, so a resting pointer never highlights an icon. Off the icons the
+mouse chooses nothing; the first arrow key then shows where the keyboard is.
 
 Rearranging: press and hold an icon, then drag it. Drop it near another icon's edge to put it there, on an
 icon's middle to make a folder (or add to a folder); hold it at the screen edge to change page. Click a folder
@@ -190,9 +191,18 @@ window.launchpad {{ background: none; }}
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.10);
   opacity: 0; transition: opacity 150ms; }}
 .typed.show {{ opacity: 1; }}
-button.dot {{ min-width: 9px; min-height: 9px; padding: 0; border-radius: 99px; border: none; box-shadow: none; background: none;
-  background-color: rgba(255, 255, 255, 0.28); transition: background-color 150ms; }}
-button.dot.on {{ background-color: rgba(255, 255, 255, 0.92); }}
+button.dot {{ min-width: 38px; min-height: 46px; padding: 0; margin: 0; border: none; box-shadow: none; background: none; }}
+.bead {{ min-width: 15px; min-height: 15px; border-radius: 99px;
+  background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0.12));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.60), inset 0 -1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.20), 0 0 0 0 rgba(255, 255, 255, 0), 0 1px 5px rgba(0, 0, 0, 0.35);
+  transition: transform 150ms ease-out, background-image 150ms, box-shadow 150ms; }}
+button.dot.on .bead {{ background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.98), rgba(226, 230, 240, 0.84)); }}
+button.dot:hover .bead {{ transform: scale(1.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.80), inset 0 -1px 0 rgba(255, 255, 255, 0.40),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.35), 0 0 0 5px rgba(255, 255, 255, 0.14), 0 1px 8px rgba(0, 0, 0, 0.40); }}
+button.dot:not(.on):hover .bead {{ background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.66), rgba(255, 255, 255, 0.40)); }}
+button.dot:active .bead {{ transform: scale(1.1); }}
 button.gear {{ background: none; border: none; box-shadow: none; color: rgba(255, 255, 255, 0.78); padding: 10px;
   border-radius: 99px; }}
 button.gear:hover {{ background-color: rgba(255, 255, 255, 0.15);
@@ -200,10 +210,13 @@ button.gear:hover {{ background-color: rgba(255, 255, 255, 0.15);
 button.close {{ min-width: 56px; min-height: 56px; padding: 0; border-radius: 99px; border: none; color: {text};
   background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.10));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.46), inset 0 -1px 0 rgba(255, 255, 255, 0.24),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.14); }}
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 0 0 0 rgba(255, 70, 80, 0);
+  transition: background-image 150ms, box-shadow 150ms; }}
 button.close image {{ -gtk-icon-size: 26px; }}
-button.close:hover {{ background-image: linear-gradient(to bottom, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0.18)); }}
-button.close:active {{ background-image: linear-gradient(to top, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.10)); }}
+button.close:hover {{ background-image: linear-gradient(to bottom, rgba(255, 104, 112, 0.58), rgba(226, 44, 58, 0.42));
+  box-shadow: inset 0 1px 0 rgba(255, 214, 216, 0.70), inset 0 -1px 0 rgba(255, 190, 194, 0.34),
+    inset 0 0 0 1px rgba(255, 150, 156, 0.34), 0 0 22px 0 rgba(255, 70, 80, 0.30); }}
+button.close:active {{ background-image: linear-gradient(to top, rgba(255, 104, 112, 0.50), rgba(206, 34, 48, 0.46)); }}
 .panel {{ background-image: linear-gradient(to bottom, rgba(30, 30, 40, 0.70), rgba(20, 20, 28, 0.76)); color: {text};
   border-radius: 18px; padding: 22px 26px; backdrop-filter: blur(18px);
   box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45), inset 1px 1px 0 rgba(255, 255, 255, 0.42),
@@ -284,6 +297,7 @@ button.close:active {{ background-image: linear-gradient(to top, rgba(255, 255, 
 
 DROP_K, DROP_C = 700.0, 40.0          # the drop's spring: stiffness, damping (mass 1)
 DROP_STRETCH_PX = 10.0                # longer by up to this while it moves fast
+DROP_FADE_S = 0.12                    # the mouse left the icons: the drop fades out
 TILT_DEG, TILT_LIFT, TILT_RATE = 9.0, 0.05, 14.0   # the mouse on the chosen app: tilt, lift, how fast it follows
 GLASS_RIM = [(0.0, 0.75), (0.33, 0.22), (0.66, 0.12), (1.0, 0.50)]   # a line of light from the top left
 _TEXTURES = {}
@@ -446,12 +460,14 @@ class DropLayer(Gtk.Widget):
         self.settle = 0
         self.light = None             # where the mouse is on the chosen app: (u, v), -1..1 from its middle
         self.tl = [0.0, 0.0, 0.0]     # the tilt / light as shown: u, v and how much (0..1)
+        self.fading, self.alpha = False, 1.0
 
     def follow(self, widget, snap=False):
         if widget is not self.target:
             self.flatten()
             self.tl = [0.0, 0.0, 0.0]
         self.target = widget
+        self.fading, self.alpha = False, 1.0
         self.settle = 0
         self.snap = self.snap or snap
         self.wake()
@@ -527,6 +543,12 @@ class DropLayer(Gtk.Widget):
         if self.target is not None and hasattr(self.target, "set_tilt"):
             u, v, lift = self.tl
             self.target.set_tilt(-v * TILT_DEG * lift, u * TILT_DEG * lift, 1.0 + TILT_LIFT * lift)
+        if self.fading:
+            busy = True
+            self.alpha = max(0.0, self.alpha - dt / DROP_FADE_S)
+            if self.alpha == 0.0 and self.tl[2] < 0.02:
+                self.hide_drop()
+                return self.stop()
         self.queue_draw()
         return GLib.SOURCE_CONTINUE if busy else self.stop()
 
@@ -534,8 +556,17 @@ class DropLayer(Gtk.Widget):
         self.tick_id = 0
         return GLib.SOURCE_REMOVE
 
+    def fade(self):
+        """Nothing is chosen any more: the drop fades where it is and its icon settles flat."""
+        if self.target is None or self.pos is None:
+            self.hide_drop()
+            return
+        self.light, self.fading = None, True
+        self.wake()
+
     def hide_drop(self):
         self.flatten()
+        self.fading, self.alpha = False, 1.0
         self.light, self.tl = None, [0.0, 0.0, 0.0]
         self.target = None
         self.pos = None
@@ -551,6 +582,8 @@ class DropLayer(Gtk.Widget):
             grow = min(DROP_STRETCH_PX, speed / 300.0)
             gx, gy = grow * abs(vx) / speed, grow * abs(vy) / speed
             x, y, w, h = x - gx / 2, y - gy / 2, w + gx, h + gy
+        if self.alpha < 1.0:
+            snapshot.push_opacity(self.alpha)
         u, v, lift = self.tl
         if lift > 0.001:                       # tilted toward the mouse like the icon on it (Apple TV)
             snapshot.save()
@@ -597,6 +630,8 @@ class DropLayer(Gtk.Widget):
                                                       _rgba("#ffffff", 0.55 * lift * max(0.0, -u))])
         if lift > 0.001:
             snapshot.restore()
+        if self.alpha < 1.0:
+            snapshot.pop()
 
 
 def ease_out(t):
@@ -909,6 +944,7 @@ def has_class(widget, css):
 
 
 INTERACTIVE = (Gtk.Button, Gtk.Switch, Gtk.Entry, Gtk.Text, Gtk.SearchEntry, Gtk.ScrolledWindow, Gtk.ListBox, Gtk.Scrollbar)
+CHOICE_KEYS = ("Return", "KP_Enter", "ISO_Enter", "Left", "Right", "Up", "Down", "Tab", "ISO_Left_Tab")
 TOUCH_EVENTS = (Gdk.EventType.TOUCH_BEGIN, Gdk.EventType.TOUCH_UPDATE, Gdk.EventType.TOUCH_END, Gdk.EventType.TOUCH_CANCEL)
 DEBUG = bool(os.environ.get("LP_DEBUG"))     # LP_DEBUG=1: say on stderr what touches and swipes did
 
@@ -956,6 +992,7 @@ class Launchpad(Gtk.ApplicationWindow):
         self.entries = []          # the root entries on show (layout.root)
         self.cells = []
         self.sel = 0
+        self.lit = True            # an app is chosen; False: the mouse is off the icons (self.sel is where the keys go on)
         self.page = 0
         self.cols = self.rows = self.per = 1
         self.pages = []
@@ -970,6 +1007,7 @@ class Launchpad(Gtk.ApplicationWindow):
         self.type_timer = 0
         self.armed = False         # hovering selects only after the mouse really moves (a resting pointer must not select)
         self.last_ptr = None
+        self.recheck_id = 0        # a look at what is under the resting mouse, a few frames after the icons moved
         self.base_ptr = None
         self.last_scroll = 0.0
         self.gesture_at = 0.0              # the last touchpad swipe / pinch / 3+ finger hold / scroll event (monotonic)
@@ -991,6 +1029,7 @@ class Launchpad(Gtk.ApplicationWindow):
         self.ftitle = None
         self.fcells = []
         self.fsel = 0
+        self.flit = True           # like self.lit, in the open folder
         self.fcols = 1
         self.spanel = None         # the settings panel
         self.pending = None        # a press on an icon that may become a pick-up or a click
@@ -1028,6 +1067,7 @@ class Launchpad(Gtk.ApplicationWindow):
         motion = Gtk.EventControllerMotion()
         motion.connect("motion", self.on_motion)
         motion.connect("enter", self.on_motion)
+        motion.connect("leave", self.on_leave)
         self.add_controller(motion)
         scroll = Gtk.EventControllerScroll(flags=Gtk.EventControllerScrollFlags.BOTH_AXES)
         scroll.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
@@ -1106,7 +1146,9 @@ class Launchpad(Gtk.ApplicationWindow):
         self.stack.set_size_request(w, self.grid_size[1])
         self.root.append(self.stack)
 
-        self.dots_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        # the page dots: glass beads, each in a button much larger than the bead and with no gaps between the buttons, so
+        # the mouse does not have to hit the bead itself
+        self.dots_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         self.dots_box.set_halign(Gtk.Align.CENTER)
         self.dots_box.set_valign(Gtk.Align.CENTER)
         self.dots_box.set_size_request(-1, bottom)
@@ -1128,7 +1170,6 @@ class Launchpad(Gtk.ApplicationWindow):
         gear.set_margin_end(26)
         gear.set_margin_bottom(20)
         gear.set_focusable(False)
-        gear.set_tooltip_text("Settings (Ctrl+,)")
         gear.connect("clicked", lambda b: self.open_settings())
         self.overlay.add_overlay(gear)
         # the only ways out: this button (touch, mouse) and Escape. Nothing else closes Launchpad: not a click or tap on
@@ -1140,7 +1181,6 @@ class Launchpad(Gtk.ApplicationWindow):
         close.set_margin_end(26)
         close.set_margin_top(14)
         close.set_focusable(False)
-        close.set_tooltip_text("Close (Esc)")
         close.connect("clicked", lambda b: self.close_pad())
         self.overlay.add_overlay(close)
 
@@ -1154,11 +1194,7 @@ class Launchpad(Gtk.ApplicationWindow):
             GLib.idle_add(self.open_settings)
 
     def make_cell(self, entry, icon=None, w=None, h=None):
-        cell = Cell(entry, icon or self.icon, w or self.cell_w, h or self.cell_h)
-        motion = Gtk.EventControllerMotion()
-        motion.connect("enter", lambda c, x, y, cell=cell: self.on_cell_hover(cell))
-        cell.add_controller(motion)
-        return cell
+        return Cell(entry, icon or self.icon, w or self.cell_w, h or self.cell_h)
 
     @staticmethod
     def clear(box):
@@ -1205,7 +1241,10 @@ class Launchpad(Gtk.ApplicationWindow):
             dot.add_css_class("dot")
             dot.set_focusable(False)
             dot.set_valign(Gtk.Align.CENTER)
-            dot.connect("clicked", lambda b, page=page: self.go_page(page))
+            bead = Gtk.Box(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+            bead.add_css_class("bead")
+            dot.set_child(bead)
+            dot.connect("clicked", lambda b, page=page: self.go_page(page, lit=False))
             self.dots_box.append(dot)
             self.dots.append(dot)
         self.dots_box.set_visible(count > 1)
@@ -1213,7 +1252,8 @@ class Launchpad(Gtk.ApplicationWindow):
         self.sel = index
         self.page = -1
         if self.cells:
-            self.select_root(index, animate=False)
+            # with the mouse in charge nothing is chosen until show_page has looked at what is under it now
+            self.select_root(index, animate=False, lit=self.lit and not self.armed)
 
     # -- selection and pages -------------------------------------------------------------------------------------
 
@@ -1223,16 +1263,20 @@ class Launchpad(Gtk.ApplicationWindow):
         else:
             self.select_root(index, animate)
 
-    def select_root(self, index, animate=True, slide=True):
+    def select_root(self, index, animate=True, slide=True, lit=True):
+        """Go to an app and its page. lit=False: only the place for the keys, nothing is shown as chosen."""
         if not self.cells:
             return
         index = max(0, min(len(self.cells) - 1, index))
         if 0 <= self.sel < len(self.cells):
             self.cells[self.sel].remove_css_class("selected")
-        self.sel = index
-        self.cells[index].add_css_class("selected")
+        self.sel, self.lit = index, lit
         page = index // self.per
-        if self.drag is None:     # to another page it does not glide: it is just there
+        if lit:
+            self.cells[index].add_css_class("selected")
+        else:
+            (self.drop.fade if animate else self.drop.hide_drop)()
+        if lit and self.drag is None:     # to another page it does not glide: it is just there
             self.drop.follow(self.cells[index].tile, snap=not animate or page != self.page)
         if page != self.page:
             animated = animate and self.page >= 0
@@ -1241,6 +1285,30 @@ class Launchpad(Gtk.ApplicationWindow):
                 self.show_page(page, animated)
         for n, dot in enumerate(self.dots):
             (dot.add_css_class if n == page else dot.remove_css_class)("on")
+
+    def unselect(self):
+        """The mouse left the icons: nothing is chosen. The keys go on from the last one (see show_choice)."""
+        if self.folder is not None:
+            if self.flit and 0 <= self.fsel < len(self.fcells):
+                self.fcells[self.fsel].remove_css_class("selected")
+                self.fdrop.fade()
+            self.flit = False
+        elif self.lit and self.cells:
+            self.cells[self.sel].remove_css_class("selected")
+            self.drop.fade()
+            self.lit = False
+
+    def show_choice(self):
+        """A key while nothing is chosen: the first one only shows where the keyboard is. True if it did that."""
+        if self.folder is not None:
+            if self.flit or not self.fcells:
+                return False
+            self.select_in_folder(self.fsel)
+        elif self.lit:
+            return False
+        else:
+            self.select_root(self.sel)
+        return True
 
     def show_page(self, page, animated=True):
         """Slide (or jump) the pager to a page."""
@@ -1251,6 +1319,7 @@ class Launchpad(Gtk.ApplicationWindow):
             adj.set_value(target)
             if not animated:
                 GLib.idle_add(lambda: adj.set_value(self.page * self.W) and False)     # once the pages have a size
+            self.recheck_pointer()
             return
         start, t0 = adj.get_value(), None
         duration = 0.2 + 0.25 * min(1.0, abs(target - start) / self.W)     # a longer way takes a little longer
@@ -1265,6 +1334,7 @@ class Launchpad(Gtk.ApplicationWindow):
             adj.set_value(start + (target - start) * eased)
             if t >= 1.0:
                 self.slide_id = 0
+                self.recheck_pointer()
                 return GLib.SOURCE_REMOVE
             return GLib.SOURCE_CONTINUE
         self.slide_id = self.stack.add_tick_callback(step)
@@ -1274,12 +1344,24 @@ class Launchpad(Gtk.ApplicationWindow):
             self.stack.remove_tick_callback(self.slide_id)
             self.slide_id = 0
 
-    def go_page(self, page):
+    def dim(self, on):
+        """Behind a folder or the settings: the scrim darkens the pages, and the dots neither light up nor take clicks."""
+        (self.scrim.add_css_class if on else self.scrim.remove_css_class)("on")
+        self.dots_box.set_can_target(not on)
+
+    def go_page(self, page, lit=None):
+        """Turn to a page. lit: whether an app is chosen there (the keys: yes, a click on a dot: no; None: as it is now)."""
         if self.folder is not None or self.spanel is not None:
             return
         page = max(0, min(len(self.pages) - 1, page))
         if page != self.page and self.cells:
-            self.select_root(min(len(self.cells) - 1, page * self.per + (self.sel % self.per)))
+            self.turn_to(page, lit)
+
+    def turn_to(self, page, lit=None, slide=True):
+        index = page * self.per + (0 if lit is False else self.sel % self.per)     # the same place on the other page
+        if lit is None:       # the mouse over a place that is empty on a short last page: nothing is chosen there
+            lit = self.lit and (index < len(self.cells) or not self.armed)
+        self.select_root(index, slide=slide, lit=lit)
 
     def move(self, dx, dy):
         if self.folder is not None:
@@ -1339,6 +1421,8 @@ class Launchpad(Gtk.ApplicationWindow):
                 self.close_folder()
             else:
                 self.close_pad()
+        elif name in CHOICE_KEYS and self.show_choice():
+            pass
         elif name in ("Return", "KP_Enter", "ISO_Enter"):
             self.activate_current()
         elif name == "Left":
@@ -1354,9 +1438,9 @@ class Launchpad(Gtk.ApplicationWindow):
             cur = self.fsel if self.folder is not None else self.sel
             self.select((cur + (-1 if name == "ISO_Left_Tab" or state & Gdk.ModifierType.SHIFT_MASK else 1)) % count)
         elif name in ("Page_Down", "KP_Page_Down"):
-            self.go_page(self.page + 1)
+            self.go_page(self.page + 1, lit=True)
         elif name in ("Page_Up", "KP_Page_Up"):
-            self.go_page(self.page - 1)
+            self.go_page(self.page - 1, lit=True)
         elif name in ("Home", "KP_Home"):
             self.select(0)
         elif name in ("End", "KP_End"):
@@ -1432,6 +1516,11 @@ class Launchpad(Gtk.ApplicationWindow):
         if not self.armed and math.hypot(x - self.base_ptr[0], y - self.base_ptr[1]) > HOVER_PX:
             self.armed = True
             self.set_cursor(None)
+        self.point_at(x, y)
+
+    def on_leave(self, ctrl):
+        if self.armed and self.drag is None and self.spanel is None and not self.closing:
+            self.unselect()                         # gone to another screen
 
     def feed_tilt(self, x, y):
         """The mouse over the chosen app: it tilts toward the pointer and a light follows it (like Apple TV)."""
@@ -1446,14 +1535,40 @@ class Launchpad(Gtk.ApplicationWindow):
         ok, pt = self.compute_point(layer, Graphene.Point().init(x, y))
         layer.pointer((pt.x, pt.y) if ok else None)
 
-    def on_cell_hover(self, cell):
-        if not self.armed or self.drag is not None:
+    def point_at(self, x, y):
+        """With the mouse in charge the chosen app is the one under it; off the icons nothing is chosen."""
+        if not self.armed or self.drag is not None or self.spanel is not None or self.closing:
             return
-        if self.folder is not None:
-            if cell in self.fcells:
+        if self.slide_id or self.swipe is not None or self.tpan is not None:
+            return                                  # icons passing by under the mouse; recheck_pointer looks afterwards
+        if self.folder is not None and self.fmotion is not None and self.fmotion.k < 0.999:
+            return                                  # the folder is still growing
+        cell = self.classify(x, y)[1]
+        if cell is None:
+            self.unselect()
+        elif self.folder is not None:
+            if not self.flit or cell is not self.fcells[self.fsel]:
                 self.select_in_folder(self.fcells.index(cell))
-        elif cell in self.cells and self.spanel is None:
+        elif not self.lit or cell is not self.cells[self.sel]:
             self.select_root(self.cells.index(cell))
+
+    def recheck_pointer(self):
+        """The icons moved under a resting mouse (a page turned, a folder opened or closed, a drop): a few frames later,
+        when they have their places, look again at what is under it."""
+        if self.recheck_id or not self.armed:
+            return
+        left = 3
+
+        def step(widget, clock):
+            nonlocal left
+            left -= 1
+            if left:
+                return GLib.SOURCE_CONTINUE
+            self.recheck_id = 0
+            if self.last_ptr:
+                self.point_at(*self.last_ptr)
+            return GLib.SOURCE_REMOVE
+        self.recheck_id = self.add_tick_callback(step)
 
     @staticmethod
     def event_xy(event):
@@ -1749,10 +1864,12 @@ class Launchpad(Gtk.ApplicationWindow):
         d["cell"].remove_css_class("ghosted")
         self.root.remove_css_class("dragging")
         self.apply_drop(d, target)
-        if self.folder is not None and self.fcells and 0 <= self.fsel < len(self.fcells):
+        if self.folder is not None and self.flit and 0 <= self.fsel < len(self.fcells):
             self.fdrop.follow(self.fcells[self.fsel].tile, snap=True)
-        elif self.folder is None and self.cells and 0 <= self.sel < len(self.cells):
+        elif self.folder is None and self.lit and 0 <= self.sel < len(self.cells):
             self.drop.follow(self.cells[self.sel].tile, snap=True)
+        self.last_ptr = (x, y)                      # a finger that let go counts as well
+        self.recheck_pointer()
 
     def apply_drop(self, d, target):
         lay = self.layout
@@ -1820,12 +1937,12 @@ class Launchpad(Gtk.ApplicationWindow):
         self.fmotion.set_valign(Gtk.Align.CENTER)
         self.fmotion.set(alpha=0.0)
         self.overlay.add_overlay(self.fmotion)
-        self.scrim.add_css_class("on")
+        self.dim(True)
         self.fsel = -1
         self.fill_folder()
         self.set_focus(None)
         source = next((c.tile for c in self.cells if c.entry is folder), None)
-        self.fanim_stop = animate(self.fmotion, FOLDER_IN_S, lambda t: self.folder_frame(source, t))
+        self.fanim_stop = animate(self.fmotion, FOLDER_IN_S, lambda t: self.folder_frame(source, t), self.recheck_pointer)
 
     def folder_frame(self, source, t):
         """One frame of a folder growing (t 0 -> 1) out of the icon `source` (a widget or a saved (x, y, side))."""
@@ -1877,6 +1994,8 @@ class Launchpad(Gtk.ApplicationWindow):
         index = next((i for i, a in enumerate(folder.apps) if a is select_app), max(0, min(self.fsel, n - 1)))
         self.fsel = -1
         self.select_in_folder(index)
+        if self.armed:                              # the mouse is in charge: only what is under it (recheck_pointer)
+            self.unselect()
 
     def refresh_folder(self, select_app=None):
         if self.folder is None:
@@ -1893,7 +2012,7 @@ class Launchpad(Gtk.ApplicationWindow):
         if 0 <= self.fsel < len(self.fcells):
             self.fcells[self.fsel].remove_css_class("selected")
         first = self.fsel < 0
-        self.fsel = index
+        self.fsel, self.flit = index, True
         self.fcells[index].add_css_class("selected")
         if self.drag is None:
             self.fdrop.follow(self.fcells[index].tile, snap=first)
@@ -1929,7 +2048,7 @@ class Launchpad(Gtk.ApplicationWindow):
         self.ftitle = None
         self.folder = None
         self.fcells = []
-        self.scrim.remove_css_class("on")
+        self.dim(False)
         if rebuild and self.cells:
             self.build_pages()
         self.set_focus(None)
@@ -2047,7 +2166,7 @@ class Launchpad(Gtk.ApplicationWindow):
         panel.append(foot)
         self.spanel = panel
         self.overlay.add_overlay(panel)
-        self.scrim.add_css_class("on")
+        self.dim(True)
         search.grab_focus()
 
     def look_rows(self):
@@ -2154,8 +2273,9 @@ class Launchpad(Gtk.ApplicationWindow):
             return
         self.overlay.remove_overlay(self.spanel)
         self.spanel = None
-        self.scrim.remove_css_class("on")
+        self.dim(False)
         self.set_focus(None)
+        self.recheck_pointer()
 
     # -- scrolling -------------------------------------------------------------------------------------------------------
 
@@ -2311,7 +2431,7 @@ class Launchpad(Gtk.ApplicationWindow):
         page = max(0, min(len(self.pages) - 1, page))
         debug("swipe ends on page", page, "of", len(self.pages))
         if page != self.page:                                  # the selection moves; the pages glide on their own from where the fingers left them
-            self.select_root(min(len(self.cells) - 1, page * self.per + (self.sel % self.per)), slide=False)
+            self.turn_to(page, slide=False)
         self.show_page(page, True)
         return GLib.SOURCE_REMOVE
 
