@@ -10,11 +10,29 @@ Without "items" the apps are sorted A to Z. Apps that are not in "items" (instal
 A to Z. Hidden apps are not in the layout at all; showing one again puts it at the end.
 """
 import json
+import math
 import os
 
 CONFIG_DIR = os.path.expanduser("~/.config/launchpad-linux")
 LAYOUT_FILE = os.path.join(CONFIG_DIR, "layout.json")
 DEFAULT_FOLDER_NAME = "Folder"
+
+
+def page_after_swipe(page, start, end, flick=0, flip=0.16):
+    """The page to settle on. page: the one on show, or the one still being glided to; start, end: where the pages were
+    when the swipe began and where it left them (in pages: 1.4 = between the second and the third); flick: 1 / -1 for a
+    quick flick on / back; flip: dragged this far past a page, it goes on to the next one.
+
+    What counts is where the swipe ended and which way it went, not how far that is from `page`: scrolling on while the
+    pages still glide to a page starts short of it, and that alone took them back."""
+    moved = end - start
+    if abs(moved) <= 0.02:
+        return page
+    if moved > 0:
+        target = math.floor(end) + 1 if flick > 0 else math.ceil(end - flip)
+    else:
+        target = math.ceil(end) - 1 if flick < 0 else math.floor(end + flip)
+    return max(page - 1, min(page + 1, target))             # one page per swipe
 
 
 class AppEntry:

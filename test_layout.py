@@ -1,6 +1,6 @@
 """Tests for layout.py (run: python3 test_layout.py)."""
 import json, os, tempfile
-from layout import AppEntry, FolderEntry, Layout
+from layout import AppEntry, FolderEntry, Layout, page_after_swipe
 
 
 class App:
@@ -97,4 +97,23 @@ assert len(lay8.shown()) == 2
 open(path, "w").write("{not json")
 lay6, _ = make(["B", "A"], path)
 assert names(lay6) == ["A", "B"]
+
+# the page a swipe settles on: from a resting page it turns when dragged past 16 %, or by a flick, one page at most
+for page in (0, 1, 2):
+    for i in range(-130, 131):
+        moved = i / 100 + 0.001
+        for flick in (-1, 0, 1):
+            way = 1 if moved > 0 else -1
+            turned = abs(moved) > 0.16 or (flick == way and abs(moved) > 0.02)
+            assert page_after_swipe(page, page, page + moved, flick) == page + (way if turned else 0), (page, moved, flick)
+# scrolling on while the pages still glide from 0 to 1: never back to 0, and to 2 only when really dragged past 1
+assert page_after_swipe(1, 0.4, 0.5) == 1
+assert page_after_swipe(1, 0.4, 0.8) == 1
+assert page_after_swipe(1, 0.4, 0.8, flick=1) == 1
+assert page_after_swipe(1, 0.4, 0.401) == page_after_swipe(1, 0.4, 0.399) == 1     # a finger only resting
+assert page_after_swipe(1, 0.9, 1.3) == 2
+assert page_after_swipe(1, 0.9, 1.1, flick=1) == 2
+# turning round during the glide goes back
+assert page_after_swipe(1, 0.6, 0.4) == 0
+assert page_after_swipe(1, 1.6, 1.5) == 1 and page_after_swipe(1, 1.6, 1.3, flick=-1) == 1     # gliding back from 2
 print("layout: all tests passed")
